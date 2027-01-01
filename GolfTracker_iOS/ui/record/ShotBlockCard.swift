@@ -60,11 +60,6 @@ private let missDirectionOptions: [MissDirectionOption] = [
     MissDirectionOption(id: "RIGHT", label: "右", code: "RIGHT")
 ]
 
-private struct ShotGpsCandidateItem: Identifiable {
-    let id: Int
-    let label: String
-}
-
 private let metersToYards = 1.0936133
 
 func buildShotRelativeAttributedString(hole: Hole?, shot: Shot) -> AttributedString {
@@ -137,11 +132,6 @@ struct ShotBlockCard: View {
     let shot: Shot
     let outcomeLabel: String
     let userSettings: UserSettings
-    var isFetchingLocation: Bool = false
-    var onRequestLocation: () -> Void = {}
-    var gpsCandidateCount: Int = 0
-    var selectedGpsCandidateIndex: Int = -1
-    var onSelectGpsCandidate: (Int) -> Void = { _ in }
     var hole: Hole? = nil
     var isLastShot: Bool = false
     var onCupIn: () -> Void = {}
@@ -176,25 +166,9 @@ struct ShotBlockCard: View {
         return "ﾄﾗﾌﾞﾙ: \(labels.joined(separator: ","))"
     }
 
-    private var effectiveSelectedCandidate: Int {
-        guard gpsCandidateCount > 0 else { return -1 }
-        if (0..<gpsCandidateCount).contains(selectedGpsCandidateIndex) {
-            return selectedGpsCandidateIndex
-        }
-        return gpsCandidateCount - 1
-    }
-
-    private var gpsCandidateItems: [ShotGpsCandidateItem] {
-        let count = max(0, gpsCandidateCount)
-        return (0..<count).map { idx in
-            ShotGpsCandidateItem(id: idx, label: "\(idx + 1)")
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             headerRow
-            gpsRow
 
             if !isGreen && hasPenalty {
                 Text("ペナルティ種別")
@@ -348,36 +322,6 @@ struct ShotBlockCard: View {
 
             Button("削除", role: .destructive, action: onDelete)
                 .font(.subheadline)
-        }
-    }
-
-    private var gpsRow: some View {
-        let items = gpsCandidateItems
-        let selectedId = effectiveSelectedCandidate
-
-        return FlowChipRow {
-            Button(action: onRequestLocation) {
-                Text(isFetchingLocation ? "測位中..." : "GPS")
-                    .font(.caption.bold())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-            }
-            .buttonStyle(.bordered)
-            .disabled(isFetchingLocation)
-
-            if !items.isEmpty {
-                ShotGpsCandidateButtonsView(
-                    items: items,
-                    selectedId: selectedId,
-                    isDisabled: isFetchingLocation,
-                    onSelect: onSelectGpsCandidate
-                )
-            }
-
-            Text(buildShotRelativeAttributedString(hole: hole, shot: shot))
-                .font(.caption2)
-                .foregroundStyle(shot.hasLocation ? golfColors.primary : .secondary)
-                .lineLimit(1)
         }
     }
 
@@ -598,30 +542,6 @@ struct ShotBlockCard: View {
         }
     }
 }
-private struct ShotGpsCandidateButtonsView: View {
-    let items: [ShotGpsCandidateItem]
-    let selectedId: Int
-    let isDisabled: Bool
-    let onSelect: (Int) -> Void
-
-    @Environment(\.golfColors) private var golfColors
-
-    var body: some View {
-        ForEach(items.indices, id: \.self) { idx in
-            let entry = items[idx]
-            let isSelected = entry.id == selectedId
-            SelectableChip(
-                title: entry.label,
-                isSelected: isSelected,
-                tint: golfColors.primary
-            ) {
-                onSelect(entry.id)
-            }
-            .disabled(isDisabled)
-        }
-    }
-}
-
 private struct SelectableChip: View {
     let title: String
     let isSelected: Bool

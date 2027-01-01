@@ -18,7 +18,6 @@ struct AppScreenView: View {
     var onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void = { _ in }
     var onLogout: () -> Void = {}
     var onDeleteAccount: () -> Void = {}
-    var onRequestShotLocation: (String) -> Void = { _ in }
     var onExportRoundKmlOnly: () -> URL? = { nil }
     var onExportHoleKmlOnly: () -> URL? = { nil }
     var onExportAndShareRoundKml: () -> Void = {}
@@ -236,10 +235,6 @@ struct AppScreenView: View {
                         onUpdateShot: { viewModel.updateShot($0) },
                         onRemoveShot: { viewModel.removeShot($0) },
                         onToggleWedgeDegreeMode: { viewModel.toggleWedgeDegreeMode($0) },
-                        onRequestShotLocation: onRequestShotLocation,
-                        onSelectGpsCandidate: { shotId, index in
-                            viewModel.selectShotGpsCandidate(shotId: shotId, candidateIndex: index)
-                        },
                         onSyncRoundToFirestore: {
                             viewModel.syncRoundToFirestore(targetRound: activeRound)
                         },
@@ -290,7 +285,6 @@ struct AppScreenView: View {
 
             if state.isScreenOff && currentScreen == .record {
                 ScreenOffBlackoutOverlay(
-                    isFetchingLocation: state.isFetchingLocation,
                     onUnlock: { viewModel.setScreenOff(false) }
                 )
             }
@@ -460,7 +454,6 @@ struct AppScreenView: View {
 // MARK: - ScreenOffBlackoutOverlay
 
 private struct ScreenOffBlackoutOverlay: View {
-    let isFetchingLocation: Bool
     let onUnlock: () -> Void
 
     private let trackWidth: CGFloat = 248
@@ -480,7 +473,6 @@ private struct ScreenOffBlackoutOverlay: View {
     }
 
     var body: some View {
-        let statusTextColor = isPeekVisible ? Color(red: 0xA8 / 255, green: 0xB5 / 255, blue: 0xAE / 255) : Color(red: 0x2B / 255, green: 0x2B / 255, blue: 0x2B / 255)
         let trackBgColor = isPeekVisible ? Color(red: 0x16 / 255, green: 0x1B / 255, blue: 0x18 / 255) : Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255)
         let trackBorderColor = isPeekVisible ? Color(red: 0x2F / 255, green: 0x3E / 255, blue: 0x36 / 255) : Color.clear
         let hintTextColor = isPeekVisible ? Color(red: 0x9F / 255, green: 0xB0 / 255, blue: 0xA6 / 255) : Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3A / 255)
@@ -496,12 +488,6 @@ private struct ScreenOffBlackoutOverlay: View {
                 }
 
             VStack(spacing: 12) {
-                if isFetchingLocation {
-                    Text("測位継続中")
-                        .font(.caption.weight(isPeekVisible ? .medium : .regular))
-                        .foregroundStyle(statusTextColor)
-                }
-
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 999)
                         .fill(trackBgColor)

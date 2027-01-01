@@ -14,8 +14,6 @@ struct RecordHoleScreen: View {
     let onUpdateShot: (Shot) -> Void
     let onRemoveShot: (String) -> Void
     var onToggleWedgeDegreeMode: (Bool) -> Void = { _ in }
-    var onRequestShotLocation: (String) -> Void = { _ in }
-    var onSelectGpsCandidate: (String, Int) -> Void = { _, _ in }
     var onSyncRoundToFirestore: () -> Void = {}
     var onExportAndShareRoundKml: () -> Void = {}
     var onExportAndShareHoleKml: () -> Void = {}
@@ -101,11 +99,6 @@ struct RecordHoleScreen: View {
                         }
 
                         ForEach(evaluatedShots, id: \.shot.id) { evaluated in
-                            let shotId = evaluated.shot.id
-                            let candidates = state.shotGpsCandidates[shotId] ?? []
-                            let candidateCount = candidates.count
-                            let selectedIndex = state.selectedGpsCandidateIndex[shotId] ?? (candidateCount - 1)
-
                             let outcomeLabel: String = {
                                 switch evaluated.outcome {
                                 case .CupIn:
@@ -125,11 +118,6 @@ struct RecordHoleScreen: View {
                                 shot: evaluated.shot,
                                 outcomeLabel: outcomeLabel,
                                 userSettings: state.userSettings,
-                                isFetchingLocation: state.isFetchingLocation,
-                                onRequestLocation: { onRequestShotLocation(shotId) },
-                                gpsCandidateCount: candidateCount,
-                                selectedGpsCandidateIndex: selectedIndex,
-                                onSelectGpsCandidate: { index in onSelectGpsCandidate(shotId, index) },
                                 hole: hole,
                                 isLastShot: {
                                     if case .CupIn = evaluated.outcome { return true }

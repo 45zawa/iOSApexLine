@@ -2,6 +2,15 @@ import Foundation
 import CoreLocation
 import CoreMotion
 
+// GPS測位は2027-01-01にAndroidに合わせて現行UIから隠した（入力コストに対して
+// 利益が小さいため）。このクラス・データモデル・既存GPSデータの処理は将来の
+// 復活用に残してあるが、現行UIからは呼ばれず、位置情報の許可リクエストも出ない。
+// 利用目的文言（NSLocationWhenInUseUsageDescription / NSMotionUsageDescription）は、
+// このクラスがコンパイル対象に残る間は外さない（文言なしで位置情報APIを含む
+// バイナリはアップロード時の目的文言チェックに引っかかるため。文言があるだけでは
+// 許可ダイアログは出ない）。復活させる場合は GolfTracker.swift の発火・
+// 許可リクエスト配線と ShotBlockCard のGPS表示を戻すこと。
+
 // MARK: - GpsCoordinates & LocationFetchResult
 
 struct GpsCoordinates: Codable, Equatable, Hashable, Sendable {

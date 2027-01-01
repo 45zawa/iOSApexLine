@@ -1,6 +1,5 @@
 import SwiftUI
 import PhotosUI
-import CoreLocation
 import UniformTypeIdentifiers
 import UIKit
 import GoogleSignIn
@@ -15,7 +14,6 @@ import FirebaseAppCheck
 struct GolfTrackerApp: App {
     @State private var viewModel: RoundViewModel
     private let storage: RoundStorage
-    private let locationTracker: LocationTracker
     private let scorecardExtractor: GeminiScorecardExtractor
     private let kmlExporter: KmlExporter
     private let kmlImporter: KmlImporter
@@ -23,8 +21,6 @@ struct GolfTrackerApp: App {
     // Sign in with Apple 用の生nonce（リクエスト時に生成し、完了時にFirebaseへ渡す）
     @State private var currentAppleNonce: String? = nil
 
-    @State private var permissionManager = CLLocationManager()
-    @State private var pendingShotId: String? = nil
     @State private var originalScreenBrightness: CGFloat? = nil
 
     // スコアカード撮影・複数画像選択の状態
@@ -51,10 +47,8 @@ struct GolfTrackerApp: App {
         let kmlExporter = KmlExporter()
         let kmlImporter = KmlImporter()
         let scorecardExtractor = GeminiScorecardExtractor()
-        let locationTracker = LocationTracker()
 
         self.storage = storage
-        self.locationTracker = locationTracker
         self.scorecardExtractor = scorecardExtractor
         self.kmlExporter = kmlExporter
         self.kmlImporter = kmlImporter
@@ -78,9 +72,6 @@ struct GolfTrackerApp: App {
                     onAppleLoginCompletion: { result in handleAppleLoginCompletion(result) },
                     onLogout: { startLogout() },
                     onDeleteAccount: { startAccountDeletion() },
-                    onRequestShotLocation: { shotId in
-                        requestLocationForShot(shotId: shotId)
-                    },
                     onExportRoundKmlOnly: {
                         viewModel.exportRoundKml()
                     },
@@ -524,33 +515,6 @@ struct GolfTrackerApp: App {
             current = presented
         }
         return current
-    }
-
-    // MARK: - Location
-
-    private func requestLocationForShot(shotId: String) {
-        let status = permissionManager.authorizationStatus
-        if status == .authorizedWhenInUse || status == .authorizedAlways {
-            triggerLocationFetch(shotId: shotId)
-        } else if status == .notDetermined {
-            pendingShotId = shotId
-            permissionManager.requestWhenInUseAuthorization()
-            viewModel.setStatusMessage("位置情報の権限を確認しています。許可後に再度お試しください。")
-        } else {
-            viewModel.setFetchingLocation(false)
-            viewModel.setStatusMessage("位置情報の権限が許可されていません。設定アプリから許可してください。")
-        }
-    }
-
-    private func triggerLocationFetch(shotId: String) {
-        guard !viewModel.uiState.isFetchingLocation else { return }
-        viewModel.setFetchingLocation(true)
-        Task {
-            let result = await locationTracker.getCurrentLocation()
-            await MainActor.run {
-                viewModel.handleLocationFetchResult(shotId: shotId, result: result)
-            }
-        }
     }
 
     // MARK: - Scorecard Camera & Gallery

@@ -560,15 +560,6 @@ struct ContentView: View {
                 onToggleWedgeDegreeMode: { enabled in
                     wedgeDegreeMode = enabled
                 },
-                onRequestShotLocation: { shotId in
-                    Task {
-                        await requestLocationForShot(holeIndex: safeIndex, shotId: shotId)
-                    }
-                },
-                onSelectGpsCandidate: { shotId, candidateIndex in
-                    selectedGpsCandidateIndices[shotId] = candidateIndex
-                    appendLog("GPS候補選択: shot=\(shotId), idx=\(candidateIndex)")
-                },
                 onSyncRoundToFirestore: {
                     appendLog("Firestore同期ボタン押下（検証メニュー）")
                 },
