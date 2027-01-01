@@ -132,6 +132,15 @@ final class AuthAndStatsHelper {
         let userDocRef = firestore.collection("users").document(uid)
         let roundsRef = userDocRef.collection("rounds")
 
+        // グループ所属レコード（groups/{groupId}/members/{uid}）も消す。
+        // ルールで本人の削除が許可されていない場合はアカウント削除自体を
+        // 止めないようベストエフォートにし、残りは削除依頼で対応する。
+        let userSnapshot = try? await userDocRef.getDocument()
+        if let groupId = userSnapshot?.get("groupId") as? String, !groupId.isEmpty {
+            try? await firestore.collection("groups").document(groupId)
+                .collection("members").document(uid).delete()
+        }
+
         // バッチ上限（500件）に当たらないよう400件ずつ消す
         while true {
             let snapshot = try await roundsRef.limit(to: 400).getDocuments()
