@@ -6,15 +6,15 @@ struct GolfColorPalette: Equatable, Sendable {
     let tertiary: Color
 
     static let dark = GolfColorPalette(
-        primary: .golfPurple80,
-        secondary: .golfPurpleGrey80,
-        tertiary: .golfPink80
+        primary: .apexPrimaryDark,
+        secondary: .apexSecondaryDark,
+        tertiary: .apexSecondary
     )
 
     static let light = GolfColorPalette(
-        primary: .golfPurple40,
-        secondary: .golfPurpleGrey40,
-        tertiary: .golfPink40
+        primary: .apexPrimary,
+        secondary: .apexSecondary,
+        tertiary: .apexTertiary
     )
 }
 
