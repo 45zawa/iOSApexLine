@@ -27,6 +27,7 @@
   ],
   "files": [
     { "path": "GolfTracker-iOS-Info.plist" },
+    { "path": "GolfTracker.entitlements" },
     { "kind": "folder", "path": "GolfTracker_iOS", "target-membership": [ "GolfTracker" ] },
     { "kind": "group", "name": "Frameworks" },
     {
@@ -70,6 +71,7 @@
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS": "GolfTracker.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "XS75V3AM75",

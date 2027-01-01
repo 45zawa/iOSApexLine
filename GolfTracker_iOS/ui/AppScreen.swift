@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 
 enum AppScreenRoute: String, Equatable, Sendable {
     case topMenu = "TOP_MENU"
@@ -13,7 +14,9 @@ enum AppScreenRoute: String, Equatable, Sendable {
 struct AppScreenView: View {
     var viewModel: RoundViewModel
     var onGoogleLogin: () -> Void = {}
-    var onGoogleLogout: () -> Void = {}
+    var onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void = { _ in }
+    var onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void = { _ in }
+    var onLogout: () -> Void = {}
     var onRequestShotLocation: (String) -> Void = { _ in }
     var onExportRoundKmlOnly: () -> URL? = { nil }
     var onExportHoleKmlOnly: () -> URL? = { nil }
@@ -49,7 +52,9 @@ struct AppScreenView: View {
                     state: state,
                     activeRound: activeRound,
                     onGoogleLogin: onGoogleLogin,
-                    onGoogleLogout: onGoogleLogout,
+                    onAppleLoginRequest: onAppleLoginRequest,
+                    onAppleLoginCompletion: onAppleLoginCompletion,
+                    onLogout: onLogout,
                     onNavigateStart: { currentScreen = .start },
                     onNavigateCourseManager: { currentScreen = .courseManager },
                     onNavigateSettings: { currentScreen = .settings },
@@ -452,7 +457,9 @@ struct TopMenuView: View {
     let state: GolfUiState
     let activeRound: Round?
     var onGoogleLogin: () -> Void = {}
-    var onGoogleLogout: () -> Void = {}
+    var onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void = { _ in }
+    var onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void = { _ in }
+    var onLogout: () -> Void = {}
     let onNavigateStart: () -> Void
     let onNavigateCourseManager: () -> Void
     let onNavigateSettings: () -> Void
@@ -467,10 +474,12 @@ struct TopMenuView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ApexLineHeroBanner()
 
-                    GoogleAccountCard(
+                    AccountCard(
                         state: state,
                         onGoogleLogin: onGoogleLogin,
-                        onGoogleLogout: onGoogleLogout
+                        onAppleLoginRequest: onAppleLoginRequest,
+                        onAppleLoginCompletion: onAppleLoginCompletion,
+                        onLogout: onLogout
                     )
 
                     if let round = activeRound {
@@ -523,17 +532,19 @@ struct TopMenuView: View {
     }
 }
 
-private struct GoogleAccountCard: View {
+private struct AccountCard: View {
     let state: GolfUiState
     let onGoogleLogin: () -> Void
-    let onGoogleLogout: () -> Void
+    let onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void
+    let onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void
+    let onLogout: () -> Void
 
     @Environment(\.golfColors) private var golfColors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Googleアカウント")
+                Text("アカウント")
                     .font(.headline.bold())
                 Spacer()
                 Text(state.isSignedIn ? "ログイン中" : "未ログイン")
@@ -551,13 +562,13 @@ private struct GoogleAccountCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Button(state.isAuthLoading ? "処理中..." : "ログアウト", action: onGoogleLogout)
+                Button(state.isAuthLoading ? "処理中..." : "ログアウト", action: onLogout)
                     .buttonStyle(.bordered)
                     .frame(maxWidth: .infinity)
                     .disabled(state.isAuthLoading)
                     .padding(.top, 4)
             } else {
-                Text("未ログイン状態です。Googleアカウントでサインインしてください。")
+                Text("未ログイン状態です。GoogleまたはAppleアカウントでサインインしてください。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -566,6 +577,17 @@ private struct GoogleAccountCard: View {
                     .frame(maxWidth: .infinity)
                     .disabled(state.isAuthLoading)
                     .padding(.top, 4)
+
+                SignInWithAppleButton(.signIn) { request in
+                    onAppleLoginRequest(request)
+                } onCompletion: { result in
+                    onAppleLoginCompletion(result)
+                }
+                .signInWithAppleButtonStyle(.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .disabled(state.isAuthLoading)
+                .padding(.top, 4)
             }
 
             if let errorMessage = state.authErrorMessage,

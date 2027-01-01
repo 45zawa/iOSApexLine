@@ -4,6 +4,9 @@ import CoreLocation
 import UniformTypeIdentifiers
 import UIKit
 import GoogleSignIn
+import AuthenticationServices
+import CryptoKit
+import Security
 import FirebaseCore
 import FirebaseAuth
 import FirebaseAppCheck
@@ -16,6 +19,9 @@ struct GolfTrackerApp: App {
     private let scorecardExtractor: GeminiScorecardExtractor
     private let kmlExporter: KmlExporter
     private let kmlImporter: KmlImporter
+
+    // Sign in with Apple 用の生nonce（リクエスト時に生成し、完了時にFirebaseへ渡す）
+    @State private var currentAppleNonce: String? = nil
 
     @State private var permissionManager = CLLocationManager()
     @State private var pendingShotId: String? = nil
@@ -68,7 +74,9 @@ struct GolfTrackerApp: App {
                 AppScreenView(
                     viewModel: viewModel,
                     onGoogleLogin: { startGoogleLogin() },
-                    onGoogleLogout: { startGoogleLogout() },
+                    onAppleLoginRequest: { request in configureAppleLoginRequest(request) },
+                    onAppleLoginCompletion: { result in handleAppleLoginCompletion(result) },
+                    onLogout: { startLogout() },
                     onRequestShotLocation: { shotId in
                         requestLocationForShot(shotId: shotId)
                     },
@@ -171,7 +179,7 @@ struct GolfTrackerApp: App {
         }
     }
 
-    // MARK: - Auth (Google Sign-In / Firebase Auth)
+    // MARK: - Auth (Google / Apple Sign-In / Firebase Auth)
 
     private func startGoogleLogin() {
         guard !viewModel.uiState.isAuthLoading else { return }
@@ -188,8 +196,8 @@ struct GolfTrackerApp: App {
             return
         }
 
+        // setAuthLoading(true) がエラー表示もクリアする（setAuthErrorはloadingをfalseに戻すため後置しない）
         viewModel.setAuthLoading(true)
-        viewModel.setAuthError(nil)
 
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         GIDSignIn.sharedInstance.signIn(withPresenting: presentingVC) { result, error in
@@ -231,7 +239,98 @@ struct GolfTrackerApp: App {
         }
     }
 
-    private func startGoogleLogout() {
+    // SignInWithAppleButton のリクエスト設定。nonceはSHA256ハッシュ化してAppleへ渡し、
+    // 生nonceは完了時にFirebase credentialへ渡す（リプレイ防止の標準手順）。
+    private func configureAppleLoginRequest(_ request: ASAuthorizationAppleIDRequest) {
+        let nonce = randomNonceString()
+        currentAppleNonce = nonce
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = sha256(nonce)
+    }
+
+    private func handleAppleLoginCompletion(_ result: Result<ASAuthorization, Error>) {
+        switch result {
+        case .failure(let error):
+            currentAppleNonce = nil
+            // ユーザーがシートを閉じただけのキャンセルは騒がしくしない
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+                return
+            }
+            let msg = "Appleログインに失敗しました: \(error.localizedDescription)"
+            viewModel.setAuthError(msg)
+            viewModel.setStatusMessage(msg)
+
+        case .success(let authorization):
+            guard let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let nonce = currentAppleNonce,
+                  let identityToken = appleIDCredential.identityToken,
+                  let idTokenString = String(data: identityToken, encoding: .utf8) else {
+                currentAppleNonce = nil
+                let msg = "Appleトークンを取得できませんでした。"
+                viewModel.setAuthError(msg)
+                viewModel.setStatusMessage(msg)
+                return
+            }
+            currentAppleNonce = nil
+
+            // 氏名・メールは初回認証時のみ渡る。fullNameはcredentialに含めて
+            // Firebaseの表示名に反映させる（取れなければ既存の「未設定」表示のまま）。
+            let fullName = appleIDCredential.fullName
+            let credential = OAuthProvider.appleCredential(
+                withIDToken: idTokenString,
+                rawNonce: nonce,
+                fullName: fullName
+            )
+
+            viewModel.setAuthLoading(true)
+
+            Task { @MainActor in
+                do {
+                    let authResult = try await Auth.auth().signIn(with: credential)
+
+                    // credential経由で表示名が入らなかった場合の保険（初回のみ氏名が取れるため）
+                    if (authResult.user.displayName ?? "").isEmpty,
+                       let fullName {
+                        let formattedName = PersonNameComponentsFormatter().string(from: fullName)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !formattedName.isEmpty {
+                            let changeRequest = authResult.user.createProfileChangeRequest()
+                            changeRequest.displayName = formattedName
+                            try? await changeRequest.commitChanges()
+                        }
+                    }
+
+                    viewModel.refreshAuthUser()
+                    viewModel.setAuthError(nil)
+                    viewModel.setStatusMessage("Appleログインが完了しました。")
+                } catch {
+                    let msg = "Firebase認証に失敗しました: \(error.localizedDescription)"
+                    viewModel.setAuthError(msg)
+                    viewModel.setStatusMessage(msg)
+                }
+                viewModel.setAuthLoading(false)
+            }
+        }
+    }
+
+    private func randomNonceString(length: Int = 32) -> String {
+        precondition(length > 0)
+        var randomBytes = [UInt8](repeating: 0, count: length)
+        let errorCode = SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes)
+        precondition(errorCode == errSecSuccess, "nonce生成に失敗しました: \(errorCode)")
+
+        let charset: [Character] =
+            Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        return String(randomBytes.map { charset[Int($0) % charset.count] })
+    }
+
+    private func sha256(_ input: String) -> String {
+        let hashedData = SHA256.hash(data: Data(input.utf8))
+        return hashedData.map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Apple側にsignOutはないため、GoogleのsignOutとFirebaseのsignOutで両対応する
+    private func startLogout() {
         guard !viewModel.uiState.isAuthLoading else { return }
         viewModel.setAuthLoading(true)
         GIDSignIn.sharedInstance.signOut()

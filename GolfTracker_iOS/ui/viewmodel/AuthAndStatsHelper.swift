@@ -58,7 +58,7 @@ final class AuthAndStatsHelper {
 
         guard let currentUser = firebaseAuth.currentUser else {
             applyFirebaseUser(nil)
-            setStatusMessage("Googleログイン後にクラウド同期できます")
+            setStatusMessage("ログイン後にクラウド同期できます")
             return
         }
         let uid = currentUser.uid
