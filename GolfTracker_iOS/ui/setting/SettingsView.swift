@@ -134,6 +134,14 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if tutorialStep == nil {
+                    Section {
+                        PrivacyLinksView()
+                    } header: {
+                        Text("プライバシー")
+                    }
+                }
+
                 if tutorialStep != nil {
                     Section {
                         Color.clear

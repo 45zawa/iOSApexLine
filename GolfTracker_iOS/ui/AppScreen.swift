@@ -729,6 +729,22 @@ private func accountInitial(state: GolfUiState) -> String {
     return "?"
 }
 
+/// プライバシーポリシー／データ削除案内へのリンク行（Web版の公開ページ）。
+struct PrivacyLinksView: View {
+    var body: some View {
+        HStack(spacing: 16) {
+            if let url = URL(string: "https://golf-dashboard-kohl.vercel.app/privacy") {
+                Link("プライバシーポリシー", destination: url)
+                    .font(.caption)
+            }
+            if let url = URL(string: "https://golf-dashboard-kohl.vercel.app/data-deletion") {
+                Link("データ削除のご案内", destination: url)
+                    .font(.caption)
+            }
+        }
+    }
+}
+
 /// チップをタップしたときのアカウント詳細。メール・ログアウト・アカウント削除を出す（UIDは出さない）。
 private struct AccountSheet: View {
     let state: GolfUiState
@@ -750,6 +766,8 @@ private struct AccountSheet: View {
                 Text(state.authEmail ?? "メール未設定")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+
+                PrivacyLinksView()
 
                 Button(state.isAuthLoading ? "処理中..." : "ログアウト") {
                     dismiss()
@@ -849,6 +867,9 @@ private struct LoginCard: View {
             .frame(height: 44)
             .disabled(state.isAuthLoading)
             .padding(.top, 4)
+
+            PrivacyLinksView()
+                .padding(.top, 4)
         }
         .padding(14)
         .background(Color(.secondarySystemBackground))
