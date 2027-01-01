@@ -77,6 +77,8 @@ final class RoundStorage: Sendable {
     private static let DEVTEST_GPS_DIR_NAME = "devtest_gps"
     private static let SETTINGS_FILE_NAME = "user_settings.json"
     private static let COURSES_FILE_NAME = "courses_library.json"
+    private static let KEY_TUTORIAL_SEEN = "apex_line_tutorial_seen"
+    private static let KEY_TUTORIAL_COMPLETED = "apex_line_tutorial_completed"
 
     private let fileManager: FileManager
     private let baseDirectory: URL
@@ -330,6 +332,17 @@ final class RoundStorage: Sendable {
             return UserSettings()
         }
         return decoded
+    }
+
+    // MARK: - 操作ガイド表示済みフラグ
+
+    func isTutorialSeen() -> Bool {
+        UserDefaults.standard.bool(forKey: Self.KEY_TUTORIAL_SEEN)
+    }
+
+    func setTutorialSeen(completed: Bool) {
+        UserDefaults.standard.set(true, forKey: Self.KEY_TUTORIAL_SEEN)
+        UserDefaults.standard.set(completed, forKey: Self.KEY_TUTORIAL_COMPLETED)
     }
 
     // MARK: - 18H Test Round Generator

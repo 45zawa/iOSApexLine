@@ -7,6 +7,10 @@ struct RecordHoleScreen: View {
     let onNextHole: () -> Void
     let onUpdateHoleInfo: (Int, Int) -> Void
     let onAddShot: () -> Void
+    var onConcedePuttAndNextHole: () -> Void = {}
+    var tutorialActive: Bool = false
+    var onCupIn: () -> Void = {}
+    var onTutorialBlocked: (String) -> Void = {}
     let onUpdateShot: (Shot) -> Void
     let onRemoveShot: (String) -> Void
     var onToggleWedgeDegreeMode: (Bool) -> Void = { _ in }
@@ -56,10 +60,28 @@ struct RecordHoleScreen: View {
                     onPrev: onPrevHole,
                     onNext: onNextHole,
                     onBackToTop: onBackToTop,
-                    onFinishRound: { showFinishScorecard = true },
+                    onFinishRound: {
+                        if tutorialActive {
+                            onTutorialBlocked("ガイド中は、指示されたボタンでホールを終えてください。")
+                        } else {
+                            showFinishScorecard = true
+                        }
+                    },
                     onUpdateHoleInfo: onUpdateHoleInfo,
-                    onOpenScorecard: onNavigateScorecard,
-                    onEnterScreenOff: onEnterScreenOff
+                    onOpenScorecard: {
+                        if tutorialActive {
+                            onTutorialBlocked("ガイド中はスコアカードを開けません。")
+                        } else {
+                            onNavigateScorecard()
+                        }
+                    },
+                    onEnterScreenOff: {
+                        if tutorialActive {
+                            onTutorialBlocked("ガイド中は画面オフを使えません。")
+                        } else {
+                            onEnterScreenOff()
+                        }
+                    }
                 )
 
                 ScrollView {
@@ -87,7 +109,9 @@ struct RecordHoleScreen: View {
                             let outcomeLabel: String = {
                                 switch evaluated.outcome {
                                 case .CupIn:
-                                    return "結果 ➔ カップイン（または次打を追加）"
+                                    return evaluated.shot.isConceded
+                                        ? "結果 ➔ ホールアウト（OKパット）"
+                                        : "結果 ➔ カップイン（または次打を追加）"
                                 case .NextShot(let next):
                                     let distStr = next.surface == .GREEN
                                         ? String(format: "%.1fm", next.puttDistanceMeters)
@@ -107,19 +131,49 @@ struct RecordHoleScreen: View {
                                 selectedGpsCandidateIndex: selectedIndex,
                                 onSelectGpsCandidate: { index in onSelectGpsCandidate(shotId, index) },
                                 hole: hole,
+                                isLastShot: {
+                                    if case .CupIn = evaluated.outcome { return true }
+                                    return false
+                                }(),
+                                onCupIn: {
+                                    if tutorialActive {
+                                        onCupIn()
+                                    } else if state.hasNextHole {
+                                        onNextHole()
+                                    } else {
+                                        showFinishScorecard = true
+                                    }
+                                },
+                                onConcedePutt: {
+                                    onConcedePuttAndNextHole()
+                                    if !tutorialActive && !state.hasNextHole {
+                                        showFinishScorecard = true
+                                    }
+                                },
                                 onUpdate: onUpdateShot,
                                 onDelete: { onRemoveShot(shotId) }
                             )
                         }
 
-                        Button(action: onAddShot) {
-                            Text("＋ 次のショットを追加")
-                                .font(.body.bold())
-                                .frame(maxWidth: .infinity)
+                        if hole.shots.isEmpty {
+                            Button(action: onAddShot) {
+                                Text("ティーショットを追加")
+                                    .font(.body.bold())
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .padding(.top, 120)
+                        } else {
+                            Button(action: onAddShot) {
+                                Text("＋ 次のショットを追加")
+                                    .font(.body.bold())
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        .buttonStyle(.borderedProminent)
                     }
                     .padding(12)
+                    .padding(.bottom, tutorialActive ? 230 : 0)
                 }
             }
         }

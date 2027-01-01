@@ -62,6 +62,9 @@ struct GolfUiState: Equatable {
     var authUid: String? = nil
     var isAuthLoading: Bool = false
     var authErrorMessage: String? = nil
+    var tutorialStep: TutorialStep? = nil
+    var tutorialGuideClubId: String? = nil
+    var showTutorialWelcome: Bool = false
 
     var currentHole: Hole? {
         guard let round, round.holes.indices.contains(currentHoleIndex) else { return nil }
@@ -137,6 +140,7 @@ final class RoundViewModel {
     @ObservationIgnored private var courseManagementHelper: CourseManagementHelper!
     @ObservationIgnored private var settingsAndIoHelper: SettingsAndIoHelper!
     @ObservationIgnored private var roundRecordHelper: RoundRecordHelper!
+    @ObservationIgnored private var tutorialHelper: TutorialHelper!
 
     @ObservationIgnored private var authStateHandle: AuthStateDidChangeListenerHandle?
     @ObservationIgnored private var authRefForCleanup: Auth?
@@ -214,6 +218,10 @@ final class RoundViewModel {
             storage: storage,
             stateBridge: bridge
         )
+        self.tutorialHelper = TutorialHelper(
+            storage: storage,
+            stateBridge: bridge
+        )
 
         self.authStateHandle = resolvedAuth.addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor [weak self] in
@@ -222,8 +230,10 @@ final class RoundViewModel {
                 self.uiState.authDisplayName = user?.displayName
                 self.uiState.authEmail = user?.email
                 self.uiState.authUid = user?.uid
+                self.tutorialHelper.maybeShowWelcome()
             }
         }
+        tutorialHelper.maybeShowWelcome()
     }
     
     func stopAuthListener() {
@@ -234,6 +244,25 @@ final class RoundViewModel {
         authRefForCleanup = nil
     }
 
+    func startTutorial(returnScreen: Screen) {
+        Task { @MainActor [weak self] in
+            await self?.tutorialHelper.start(returnScreen: returnScreen)
+        }
+    }
+    func endTutorial(completed: Bool = false) { tutorialHelper.end(completed: completed) }
+    func dismissTutorialWelcome() { tutorialHelper.dismissWelcome() }
+    func onTutorialEvent(_ event: TutorialEvent) { tutorialHelper.handleEvent(event) }
+    func resetTutorialHole() { tutorialHelper.resetCurrentHole() }
+    func validateTutorialPhotoSelection(assetIds: [String?]) -> Bool {
+        tutorialHelper.validatePhotoSelection(assetIds: assetIds)
+    }
+    var isTutorialActive: Bool { tutorialHelper.isActive }
+
+    func recordCupIn() {
+        if tutorialHelper.handleCupIn() { return }
+        nextHole()
+    }
+
     func refreshAuthUser() { authAndStatsHelper.refreshAuthUser() }
     func setAuthLoading(_ loading: Bool) { authAndStatsHelper.setAuthLoading(loading) }
     func setAuthError(_ message: String?) { authAndStatsHelper.setAuthError(message) }
@@ -242,18 +271,38 @@ final class RoundViewModel {
         uiState.statusMessage = nil
     }
     func loadSavedRound(_ fileName: String) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中は保存済みラウンドを開けません。")
+            return
+        }
         roundRecordHelper.loadSavedRound(fileName)
     }
     func setStatusMessage(_ message: String) {
         uiState.statusMessage = message
     }
 
-    func clearPendingScorecardReview() { courseManagementHelper.clearPendingScorecardReview() }
+    func clearPendingScorecardReview() {
+        // ガイドの保存手順では、編集シートを閉じても読み取り結果を残して再表示できるようにする。
+        if uiState.tutorialStep == .courseSave { return }
+        courseManagementHelper.clearPendingScorecardReview()
+    }
     func extractCourseFromScorecardUris(_ imageUris: [String]) {
+        if tutorialHelper.isActive {
+            let step = uiState.tutorialStep
+            if step != .coursePhotoPick && step != .coursePhotoAlbum {
+                setStatusMessage("ガイドの指示に沿って、スコアカード画像を選んでください。")
+                return
+            }
+        }
         courseManagementHelper.extractCourseFromScorecardUris(imageUris)
+        tutorialHelper.afterPhotoExtracted()
     }
 
     func syncRoundToFirestore(targetRound: Round? = nil) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中のラウンドは保存・同期されません。")
+            return
+        }
         authAndStatsHelper.syncRoundToFirestore(targetRound: targetRound)
     }
 
@@ -267,9 +316,24 @@ final class RoundViewModel {
 
     func setCourseSearchQuery(_ query: String) { courseManagementHelper.setCourseSearchQuery(query) }
     func setCourseTeeFilter(_ tee: String) { courseManagementHelper.setCourseTeeFilter(tee) }
-    func saveOrUpdateCourse(_ course: GolfCourse) { courseManagementHelper.saveOrUpdateCourse(course) }
-    func deleteCourse(_ courseId: String) { courseManagementHelper.deleteCourse(courseId) }
-    func toggleCourseFavorite(_ courseId: String) { courseManagementHelper.toggleCourseFavorite(courseId) }
+    func saveOrUpdateCourse(_ course: GolfCourse) {
+        courseManagementHelper.saveOrUpdateCourse(course)
+        tutorialHelper.afterCourseSaved()
+    }
+    func deleteCourse(_ courseId: String) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はコースを削除できません。")
+            return
+        }
+        courseManagementHelper.deleteCourse(courseId)
+    }
+    func toggleCourseFavorite(_ courseId: String) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はお気に入りを変更できません。")
+            return
+        }
+        courseManagementHelper.toggleCourseFavorite(courseId)
+    }
     func applyScorecardDraft(_ draft: ScorecardDraft) { courseManagementHelper.applyScorecardDraft(draft) }
 
     func startRoundFromSavedCourse(
@@ -281,6 +345,10 @@ final class RoundViewModel {
         weather: WeatherCondition = .SUNNY,
         wind: WindStrength = .LIGHT
     ) {
+        if tutorialHelper.isActive && course.id != TutorialData.courseId {
+            setStatusMessage("ガイド中はガイド用コースだけ開始できます。")
+            return
+        }
         roundRecordHelper.startRoundFromSavedCourse(
             date: date,
             course: course,
@@ -290,11 +358,22 @@ final class RoundViewModel {
             weather: weather,
             wind: wind
         )
+        tutorialHelper.afterRoundStarted()
     }
 
-    func startTestRound() { roundRecordHelper.startTestRound() }
+    func startTestRound() {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はテストラウンドを開始できません。")
+            return
+        }
+        roundRecordHelper.startTestRound()
+    }
     func getSavedKmlFile(_ fileName: String) -> URL? { settingsAndIoHelper.getSavedKmlFile(fileName: fileName) }
     func exportCurrentRoundJsonFile() -> URL? {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中のラウンドは保存・出力されません。")
+            return nil
+        }
         guard let round = uiState.round else { return nil }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -315,6 +394,10 @@ final class RoundViewModel {
     }
 
     func navigateTo(_ screen: Screen) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中は画面を移動できません。終了する場合は「ガイドを終了」を押してください。")
+            return
+        }
         let updatedFiles: [String]
         if screen == .start || screen == .fileManager || screen == .topMenu {
             updatedFiles = storage.listSavedFiles()
@@ -362,21 +445,37 @@ final class RoundViewModel {
         weather: WeatherCondition = .SUNNY,
         wind: WindStrength = .LIGHT
     ) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中は別のラウンドを開始できません。")
+            return
+        }
         roundRecordHelper.startNewRound(date: date, route: route, weather: weather, wind: wind)
     }
 
     func getRoundData(fileName: String) -> Round? { settingsAndIoHelper.getRoundData(fileName: fileName) }
-    func deleteFile(fileName: String) { settingsAndIoHelper.deleteFile(fileName: fileName) }
-    func deleteKmlFile(fileName: String) { settingsAndIoHelper.deleteKmlFile(fileName: fileName) }
+    func deleteFile(fileName: String) {
+        if tutorialHelper.isActive { return }
+        settingsAndIoHelper.deleteFile(fileName: fileName)
+    }
+    func deleteKmlFile(fileName: String) {
+        if tutorialHelper.isActive { return }
+        settingsAndIoHelper.deleteKmlFile(fileName: fileName)
+    }
     
     func updateUserSettings(_ transform: @escaping (UserSettings) -> UserSettings) {
         settingsAndIoHelper.updateUserSettings(transform)
+        tutorialHelper.evaluateProgress()
     }
     func setKmlIconPattern(_ pattern: KmlIconPattern) { settingsAndIoHelper.setKmlIconPattern(pattern) }
     func addCustomClub(label: String, defaultDistanceYards: Int) {
+        let previousClubIds = Set(uiState.userSettings.clubSettings.map(\.id))
         settingsAndIoHelper.addCustomClub(label: label, defaultDistanceYards: defaultDistanceYards)
+        tutorialHelper.afterClubAdded(previousClubIds: previousClubIds)
     }
-    func removeCustomClub(_ id: String) { settingsAndIoHelper.removeCustomClub(id: id) }
+    func removeCustomClub(_ id: String) {
+        settingsAndIoHelper.removeCustomClub(id: id)
+        tutorialHelper.afterClubRemoved(clubId: id)
+    }
     func restoreDefaultClubs() { settingsAndIoHelper.restoreDefaultClubs() }
     func addWedgeClub(initialDegree: Int = 50, defaultDistanceYards: Int = 95) {
         settingsAndIoHelper.addWedgeClub(initialDegree: initialDegree, defaultDistanceYards: defaultDistanceYards)
@@ -401,32 +500,92 @@ final class RoundViewModel {
         uiState.pastStatsCourseFilter = filter
     }
 
-    func goToHole(_ index: Int) { roundRecordHelper.goToHole(index) }
-    func nextHole() { roundRecordHelper.nextHole() }
-    func prevHole() { roundRecordHelper.prevHole() }
-    func updateHoleInfo(par: Int, distance: Int) { roundRecordHelper.updateHoleInfo(par: par, distance: distance) }
-    func addShot() { roundRecordHelper.addShot() }
-    func updateShot(_ updatedShot: Shot) { roundRecordHelper.updateShot(updatedShot) }
+    func goToHole(_ index: Int) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はホールを直接移動できません。")
+            return
+        }
+        roundRecordHelper.goToHole(index)
+    }
+    func nextHole() {
+        if tutorialHelper.handleNextHole() { return }
+        roundRecordHelper.nextHole()
+    }
+    func prevHole() {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中は前のホールへ戻れません。困ったときは「このホールをやり直す」を押してください。")
+            return
+        }
+        roundRecordHelper.prevHole()
+    }
+    func updateHoleInfo(par: Int, distance: Int) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はホールのパー・距離を変更できません。")
+            return
+        }
+        roundRecordHelper.updateHoleInfo(par: par, distance: distance)
+    }
+    func addShot() {
+        if !tutorialHelper.canAddShot() { return }
+        roundRecordHelper.addShot()
+        tutorialHelper.evaluateProgress()
+    }
+    func recordConcededPuttAndNextHole() {
+        if !tutorialHelper.canConcedePutt() { return }
+        roundRecordHelper.recordConcededPuttAndNextHole()
+        tutorialHelper.afterConcedePutt()
+    }
+    func updateShot(_ updatedShot: Shot) {
+        roundRecordHelper.updateShot(updatedShot)
+        tutorialHelper.evaluateProgress()
+    }
     func updateShotLocation(shotId: String, coords: GpsCoordinates) {
+        if tutorialHelper.isActive { return }
         roundRecordHelper.updateShotLocation(shotId: shotId, coords: coords)
     }
     func selectShotGpsCandidate(shotId: String, candidateIndex: Int) {
+        if tutorialHelper.isActive { return }
         roundRecordHelper.selectShotGpsCandidate(shotId: shotId, candidateIndex: candidateIndex)
     }
     func recordDevTestGpsMeasurement(coords: GpsCoordinates, shotId: String? = nil) -> URL? {
-        roundRecordHelper.recordDevTestGpsMeasurement(coords: coords, shotId: shotId)
+        if tutorialHelper.isActive { return nil }
+        return roundRecordHelper.recordDevTestGpsMeasurement(coords: coords, shotId: shotId)
     }
     func emitGpsStatusMessage(_ coords: GpsCoordinates, candidateNumber: Int? = nil) {
+        if tutorialHelper.isActive { return }
         roundRecordHelper.emitGpsStatusMessage(coords, candidateNumber: candidateNumber)
     }
     func handleLocationFetchResult(shotId: String, result: LocationFetchResult) {
+        if tutorialHelper.isActive {
+            roundRecordHelper.setFetchingLocation(false)
+            return
+        }
         roundRecordHelper.handleLocationFetchResult(shotId: shotId, result: result)
     }
-    func removeShot(_ shotId: String) { roundRecordHelper.removeShot(shotId) }
+    func removeShot(_ shotId: String) {
+        if !tutorialHelper.canRemoveShot() { return }
+        roundRecordHelper.removeShot(shotId)
+    }
 
-    func exportRoundKml() -> URL? { settingsAndIoHelper.exportRoundKml() }
-    func exportCurrentHoleKml() -> URL? { settingsAndIoHelper.exportCurrentHoleKml() }
+    func exportRoundKml() -> URL? {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中のラウンドは出力されません。")
+            return nil
+        }
+        return settingsAndIoHelper.exportRoundKml()
+    }
+    func exportCurrentHoleKml() -> URL? {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中のラウンドは出力されません。")
+            return nil
+        }
+        return settingsAndIoHelper.exportCurrentHoleKml()
+    }
     func importKmlData(_ data: Data, fileName: String) {
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はKMLを取り込めません。")
+            return
+        }
         settingsAndIoHelper.importKmlData(data, fileName: fileName)
     }
 }

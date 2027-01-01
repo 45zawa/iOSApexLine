@@ -109,7 +109,10 @@ final class SettingsAndIoHelper {
     func updateUserSettings(_ transform: (UserSettings) -> UserSettings) {
         stateBridge.updateState { state in
             let updated = transform(state.userSettings)
-            _ = try? storage.saveSettings(updated)
+            // ガイド中のクラブ変更はサンドボックスとして扱い、実設定へ保存しない。
+            if state.tutorialStep == nil {
+                _ = try? storage.saveSettings(updated)
+            }
             state.userSettings = updated
         }
     }

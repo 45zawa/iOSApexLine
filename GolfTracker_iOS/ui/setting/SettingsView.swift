@@ -10,12 +10,19 @@ struct SettingsView: View {
     var onChangeWedgeDegree: (String, Int) -> Void = { _, _ in }
     let onAddWedgeClub: (Int, Int) -> Void
     var onRestoreDefaultClubs: () -> Void = {}
+    var tutorialStep: TutorialStep? = nil
+    var tutorialGuideClubId: String? = nil
+    var statusMessage: String? = nil
+    var onClearStatusMessage: () -> Void = {}
+    var onStartTutorial: () -> Void = {}
+    var onTutorialEvent: (TutorialEvent) -> Void = { _ in }
     let onBack: () -> Void
     var onMoveClubUpInGroup: ((String) -> Void)? = nil
     var onMoveClubDownInGroup: ((String) -> Void)? = nil
     var onMoveClubInGroupToIndex: ((String, Int) -> Void)? = nil
 
     @Environment(\.golfColors) private var golfColors
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var newClubLabel: String = "7W"
     @State private var newClubDist: String = "180"
@@ -48,6 +55,25 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let statusMessage,
+                   !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section {
+                        HStack(spacing: 8) {
+                            Text(statusMessage)
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("閉じる", action: onClearStatusMessage)
+                                .font(.caption.bold())
+                        }
+                    }
+                    .listRowBackground(Color(.secondarySystemBackground))
+                    .listRowSeparator(.hidden)
+                }
+
+                if tutorialStep == nil {
+                    tutorialEntrySection
+                }
+
                 distanceStepSection
                 autoSelectSection
                 addCustomClubSection
@@ -60,6 +86,8 @@ struct SettingsView: View {
                             isInBag: true,
                             isEditMode: isEditMode,
                             primaryTint: golfColors.primary,
+                            tutorialStep: tutorialStep,
+                            tutorialGuideClubId: tutorialGuideClubId,
                             onUpdateSettings: onUpdateSettings,
                             onRemoveCustomClub: onRemoveCustomClub
                         )
@@ -68,6 +96,7 @@ struct SettingsView: View {
                         .listRowSeparator(.hidden)
                     }
                     .onMove { source, destination in
+                        if tutorialStep != nil { return }
                         moveClubsInGroup(isInBag: true, from: source, to: destination)
                     }
                 } header: {
@@ -86,6 +115,8 @@ struct SettingsView: View {
                                 isInBag: false,
                                 isEditMode: isEditMode,
                                 primaryTint: golfColors.primary,
+                                tutorialStep: tutorialStep,
+                                tutorialGuideClubId: tutorialGuideClubId,
                                 onUpdateSettings: onUpdateSettings,
                                 onRemoveCustomClub: onRemoveCustomClub
                             )
@@ -94,6 +125,7 @@ struct SettingsView: View {
                             .listRowSeparator(.hidden)
                         }
                         .onMove { source, destination in
+                            if tutorialStep != nil { return }
                             moveClubsInGroup(isInBag: false, from: source, to: destination)
                         }
                     } header: {
@@ -102,9 +134,29 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if tutorialStep != nil {
+                    Section {
+                        Color.clear
+                            .frame(height: 230)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
             }
             .listStyle(.plain)
             .environment(\.editMode, swiftUIEditMode)
+            .onAppear {
+                if tutorialStep != nil {
+                    newClubLabel = TutorialData.guideClubLabel
+                    newClubDist = String(TutorialData.guideClubInitialDistanceYards)
+                }
+            }
+            .onChange(of: tutorialStep) { _, newStep in
+                if newStep == .clubAdd {
+                    newClubLabel = TutorialData.guideClubLabel
+                    newClubDist = String(TutorialData.guideClubInitialDistanceYards)
+                }
+            }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
@@ -125,6 +177,24 @@ struct SettingsView: View {
     }
 
     // MARK: - Sections
+
+    private var tutorialEntrySection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("操作ガイド")
+                    .font(.headline.bold())
+                Text("練習用コースで、コース追加・記録・クラブ設定を実際に操作して覚えます。ガイド中のデータは保存されません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("ガイドを始める", action: onStartTutorial)
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.vertical, 4)
+        }
+        .listRowBackground((colorScheme == .dark ? Color.apexPrimaryContainerDark : Color.apexPrimaryContainer))
+        .listRowSeparator(.hidden)
+    }
 
     private var distanceStepSection: some View {
         Section {
@@ -155,6 +225,7 @@ struct SettingsView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .disabled(tutorialStep != nil)
                     }
                 }
             }
@@ -193,6 +264,7 @@ struct SettingsView: View {
                     )
                 )
                 .labelsHidden()
+                .disabled(tutorialStep != nil)
             }
         }
         .listRowBackground(Color.clear)
@@ -210,6 +282,7 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                         .frame(maxWidth: .infinity)
+                        .disabled(!(tutorialStep == nil || tutorialStep == .clubAdd))
 
                     TextField("飛距離(yd)", text: $newClubDist)
                         .textFieldStyle(.roundedBorder)
@@ -219,16 +292,20 @@ struct SettingsView: View {
                             let digits = newValue.filter(\.isNumber)
                             if digits != newValue { newClubDist = digits }
                         }
+                        .disabled(!(tutorialStep == nil || tutorialStep == .clubAdd))
 
                     Button("追加") {
                         let trimmed = newClubLabel.trimmingCharacters(in: .whitespacesAndNewlines)
                         let label = trimmed.isEmpty ? "7W" : trimmed
                         let dist = Int(newClubDist) ?? 180
                         onAddCustomClub(label, dist)
-                        newClubLabel = "7W"
+                        newClubLabel = tutorialStep != nil
+                            ? TutorialData.guideClubLabel
+                            : "7W"
                         newClubDist = "180"
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!(tutorialStep == nil || tutorialStep == .clubAdd))
                 }
             }
         }
@@ -244,6 +321,7 @@ struct SettingsView: View {
 
                 HStack(spacing: 8) {
                     TextField("角度(°)", text: $newWedgeDegree)
+                        .disabled(tutorialStep != nil)
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.numberPad)
                         .frame(width: 84)
@@ -253,6 +331,7 @@ struct SettingsView: View {
                         }
 
                     TextField("目安飛距離(yd)", text: $newWedgeDist)
+                        .disabled(tutorialStep != nil)
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.numberPad)
                         .frame(maxWidth: .infinity)
@@ -268,6 +347,7 @@ struct SettingsView: View {
                         onAddWedgeClub(deg, dist)
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(tutorialStep != nil)
                 }
             }
         }
@@ -293,14 +373,23 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(tutorialStep != nil)
 
                     Button(isEditMode ? "完了" : "編集") {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             isEditMode.toggle()
                         }
+                        if isEditMode {
+                            onTutorialEvent(.clubEditModeTapped)
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .disabled(
+                        !(tutorialStep == nil
+                            || tutorialStep == .clubDeleteEdit
+                            || tutorialStep == .clubDelete)
+                    )
                 }
             }
 
@@ -340,10 +429,15 @@ private struct ClubSettingRowCard: View {
     let isInBag: Bool
     let isEditMode: Bool
     let primaryTint: Color
+    var tutorialStep: TutorialStep? = nil
+    var tutorialGuideClubId: String? = nil
     let onUpdateSettings: (@escaping (UserSettings) -> UserSettings) -> Void
     let onRemoveCustomClub: (String) -> Void
 
     private var isPutter: Bool { clubSetting.label == "PT" }
+    private var isGuideClub: Bool {
+        tutorialGuideClubId != nil && clubSetting.id == tutorialGuideClubId
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -366,7 +460,13 @@ private struct ClubSettingRowCard: View {
                         .foregroundStyle(isPutter ? .secondary : (isInBag ? primaryTint : .secondary))
                 }
                 .buttonStyle(.plain)
-                .disabled(isPutter)
+                .disabled(
+                    isPutter
+                        || !(tutorialStep == nil
+                            || (isGuideClub
+                                && (tutorialStep == .clubToOutBag
+                                    || tutorialStep == .clubBackToBag)))
+                )
 
                 Text(clubSetting.label)
                     .font(.headline.weight(isInBag ? .bold : .medium))
@@ -405,6 +505,13 @@ private struct ClubSettingRowCard: View {
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 54)
+                        .disabled(
+                            !(tutorialStep == nil
+                                || (isGuideClub
+                                    && (tutorialStep == .clubDistance
+                                        || tutorialStep == .clubDeleteEdit
+                                        || tutorialStep == .clubDelete)))
+                        )
 
                         Text("yd")
                             .font(.caption2)
@@ -424,6 +531,11 @@ private struct ClubSettingRowCard: View {
                             .frame(width: 32, height: 32)
                     }
                     .buttonStyle(.plain)
+                    .disabled(
+                        !(tutorialStep == nil
+                            || (isGuideClub && tutorialStep == .clubDelete))
+                    )
+                    .accessibilityLabel("\(clubSetting.label)を削除")
                 }
             }
         }

@@ -18,10 +18,12 @@ enum CourseSelectionTab: String, CaseIterable, Identifiable, Sendable {
 
 struct StartFromCourseSheet: View {
     let course: GolfCourse
+    var tutorialMessage: String? = nil
     let onDismiss: () -> Void
     let onConfirmStart: (_ dateText: String, _ frontSubCourseId: String, _ backSubCourseId: String, _ selectedTee: String) -> Void
 
     @Environment(\.golfColors) private var golfColors
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var dateText: String
     @State private var frontId: String
@@ -31,10 +33,12 @@ struct StartFromCourseSheet: View {
 
     init(
         course: GolfCourse,
+        tutorialMessage: String? = nil,
         onDismiss: @escaping () -> Void,
         onConfirmStart: @escaping (_ dateText: String, _ frontSubCourseId: String, _ backSubCourseId: String, _ selectedTee: String) -> Void
     ) {
         self.course = course
+        self.tutorialMessage = tutorialMessage
         self.onDismiss = onDismiss
         self.onConfirmStart = onConfirmStart
 
@@ -55,9 +59,35 @@ struct StartFromCourseSheet: View {
         subs.count <= 1 || backId == "NONE" || backId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var totalHoleCount: Int {
+        subs.reduce(0) { $0 + $1.holes.count }
+    }
+
+    private var selectedHoleCount: Int {
+        let frontCount = subs.first(where: { $0.id == frontId })?.holes.count
+            ?? subs.first?.holes.count ?? 0
+        let backCount = isNineHoleRound
+            ? 0
+            : (subs.first(where: { $0.id == backId })?.holes.count ?? 0)
+        return frontCount + backCount
+    }
+
+    private var needsNineHoleConfirm: Bool {
+        isNineHoleRound && selectedHoleCount == 9
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if let tutorialMessage, !tutorialMessage.isEmpty {
+                    Section {
+                        Text(tutorialMessage)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(golfColors.primary)
+                    }
+                    .listRowBackground((colorScheme == .dark ? Color.apexPrimaryContainerDark : Color.apexPrimaryContainer))
+                }
+
                 Section("日付") {
                     TextField("日付 (例: 2026-12-18)", text: $dateText)
                         .autocorrectionDisabled()
@@ -109,7 +139,7 @@ struct StartFromCourseSheet: View {
                                 }
                             }
                         } else {
-                            Text("後半サブコースなし（9Hラウンド）")
+                            Text("後半サブコースなし（\(totalHoleCount)Hラウンド）")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -123,11 +153,20 @@ struct StartFromCourseSheet: View {
                     Button("キャンセル", action: onDismiss)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("開始") {
-                        if isNineHoleRound {
+                    Button(
+                        (1...8).contains(selectedHoleCount)
+                            ? "\(selectedHoleCount)Hで開始"
+                            : "開始"
+                    ) {
+                        if needsNineHoleConfirm {
                             showNineHoleConfirmAlert = true
                         } else {
-                            onConfirmStart(dateText, frontId, backId, selectedTee)
+                            onConfirmStart(
+                                dateText,
+                                frontId,
+                                isNineHoleRound ? "NONE" : backId,
+                                selectedTee
+                            )
                         }
                     }
                     .fontWeight(.bold)

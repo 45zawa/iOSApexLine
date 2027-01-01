@@ -22,9 +22,12 @@ struct CourseManagerView: View {
     let onDeleteCourse: (String) -> Void
     let onStartRoundWithCourse: (String, GolfCourse, String, String, String) -> Void
     let onClearStatusMessage: () -> Void
+    var tutorialStep: TutorialStep? = nil
+    var onTutorialEvent: (TutorialEvent) -> Void = { _ in }
     let onBack: () -> Void
 
     @Environment(\.golfColors) private var golfColors
+    @Environment(\.colorScheme) private var colorScheme
 
     private let teeFilters = ["すべて", "レギュラー", "バック", "フロント", "レディス"]
 
@@ -46,6 +49,17 @@ struct CourseManagerView: View {
                         statusBanner(message: message)
                     }
 
+                    if tutorialStep == .courseSave,
+                       pendingScorecardCourse != nil,
+                       editingCourse == nil {
+                        Button("読み取り結果をもう一度開く") {
+                            editingCourse = pendingScorecardCourse
+                            editingReviewMeta = pendingScorecardReviewMeta
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity)
+                    }
+
                     searchFieldSection
                     teeFilterSection
 
@@ -64,6 +78,7 @@ struct CourseManagerView: View {
                     }
                 }
                 .padding(16)
+                .padding(.bottom, tutorialStep != nil ? 230 : 0)
             }
             .navigationTitle("コース管理")
             .navigationBarTitleDisplayMode(.inline)
@@ -74,8 +89,16 @@ struct CourseManagerView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("新規コース") {
                         showNewCourseChoiceDialog = true
+                        onTutorialEvent(.newCourseTapped)
                     }
-                    .disabled(isExtractingScorecard)
+                    .disabled(
+                        isExtractingScorecard
+                            || !(tutorialStep == nil
+                                || tutorialStep == .courseNew
+                                || tutorialStep == .coursePhotoMethod
+                                || tutorialStep == .coursePhotoAlbum
+                                || tutorialStep == .coursePhotoPick)
+                    )
                 }
             }
             .onChange(of: pendingScorecardCourse?.id) { _, _ in
@@ -90,6 +113,8 @@ struct CourseManagerView: View {
                 titleVisibility: .visible
             ) {
                 Button("手入力") {
+                    // ガイド中は手入力へ進ませない
+                    if tutorialStep != nil { return }
                     editingReviewMeta = nil
                     editingCourse = GolfCourse(
                         name: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -101,12 +126,18 @@ struct CourseManagerView: View {
                         sourceType: "MANUAL"
                     )
                 }
+                .disabled(tutorialStep != nil)
                 Button("写真取り込み") {
                     showPhotoCaptureSheet = true
+                    onTutorialEvent(.photoMethodTapped)
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("コースの登録方法を選択してください。")
+                if tutorialStep == .coursePhotoMethod {
+                    Text("「写真取り込み」を押してください。実際のスコアカードもこの流れで登録します。")
+                } else {
+                    Text("コースの登録方法を選択してください。")
+                }
             }
             .sheet(
                 isPresented: Binding(
@@ -134,6 +165,9 @@ struct CourseManagerView: View {
                 CourseEditorSheet(
                     initialCourse: targetCourse,
                     reviewMetadata: editingReviewMeta,
+                    tutorialMessage: tutorialStep == .courseSave
+                        ? "ガイド用コースです。内容は変更しなくて大丈夫です。下の「保存」を押してください。"
+                        : nil,
                     onDismiss: {
                         editingCourse = nil
                         editingReviewMeta = nil
@@ -149,6 +183,9 @@ struct CourseManagerView: View {
             .sheet(item: $startingCourse) { targetCourse in
                 StartFromCourseSheet(
                     course: targetCourse,
+                    tutorialMessage: tutorialStep == .courseStartConfirm
+                        ? "日付やティーはそのままで大丈夫です。「3Hで開始」を押してください。"
+                        : nil,
                     onDismiss: { startingCourse = nil },
                     onConfirmStart: { date, frontId, backId, tee in
                         onStartRoundWithCourse(date, targetCourse, frontId, backId, tee)
@@ -190,6 +227,7 @@ struct CourseManagerView: View {
         )
         .textFieldStyle(.roundedBorder)
         .autocorrectionDisabled()
+        .disabled(tutorialStep != nil)
     }
 
     private var teeFilterSection: some View {
@@ -221,6 +259,7 @@ struct CourseManagerView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .disabled(tutorialStep != nil)
                     }
                 }
             }
@@ -251,19 +290,27 @@ struct CourseManagerView: View {
                 Spacer()
                 Button("呼び出し開始") {
                     startingCourse = course
+                    onTutorialEvent(.startOpenTapped)
                 }
                 .font(.caption.bold())
+                .disabled(
+                    !(tutorialStep == nil
+                        || tutorialStep == .courseStartOpen
+                        || tutorialStep == .courseStartConfirm)
+                )
 
                 Button("編集") {
                     editingReviewMeta = nil
                     editingCourse = course
                 }
                 .font(.caption.bold())
+                .disabled(tutorialStep != nil)
 
                 Button("削除", role: .destructive) {
                     onDeleteCourse(course.id)
                 }
                 .font(.caption.bold())
+                .disabled(tutorialStep != nil)
             }
             .padding(.top, 2)
         }
@@ -276,6 +323,17 @@ struct CourseManagerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if tutorialStep == .coursePhotoAlbum
+                        || tutorialStep == .coursePhotoPick {
+                        Text("「アルバムから画像を選択（複数枚可）」を押して、アルバムに保存した「APEX LINE ガイド用スコアカード」の画像を選んでください。")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(golfColors.primary)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background((colorScheme == .dark ? Color.apexPrimaryContainerDark : Color.apexPrimaryContainer))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
                     Text("スコアカードの表裏・複数サブコース（27H等）の複数枚取り込みに対応しています。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -323,6 +381,7 @@ struct CourseManagerView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .frame(maxWidth: .infinity)
+                        .disabled(tutorialStep != nil)
 
                         Button("複数枚撮影（表面→裏面を追加）") {
                             showPhotoCaptureSheet = false
@@ -330,9 +389,11 @@ struct CourseManagerView: View {
                         }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
+                        .disabled(tutorialStep != nil)
 
                         Button("アルバムから画像を選択（複数枚可）") {
                             showPhotoCaptureSheet = false
+                            onTutorialEvent(.albumTapped)
                             onPickScorecardImagesFromGallery()
                         }
                         .buttonStyle(.bordered)

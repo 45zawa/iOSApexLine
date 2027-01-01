@@ -20,6 +20,7 @@ extension Color {
 
     // Dark scheme (deep-green based)
     static let apexPrimaryDark = Color(red: 0x8F / 255.0, green: 0xC7 / 255.0, blue: 0xA8 / 255.0) // #8FC7A8
+    static let apexPrimaryContainerDark = Color(red: 0x1D / 255.0, green: 0x3A / 255.0, blue: 0x2C / 255.0) // #1D3A2C
     static let apexSecondaryDark = Color(red: 0x6F / 255.0, green: 0xA9 / 255.0, blue: 0x8A / 255.0) // #6FA98A
     static let apexTertiaryDark = Color(red: 0xA8 / 255.0, green: 0xCD / 255.0, blue: 0xB5 / 255.0) // #A8CDB5
     static let apexBackgroundDark = Color(red: 0x0C / 255.0, green: 0x15 / 255.0, blue: 0x11 / 255.0) // #0C1511

@@ -556,6 +556,10 @@ struct GolfTrackerApp: App {
     // MARK: - Scorecard Camera & Gallery
 
     private func requestScorecardCamera(immediateExtract: Bool) {
+        if viewModel.isTutorialActive {
+            viewModel.setStatusMessage("ガイド中はアルバムからガイド用画像を選んでください。")
+            return
+        }
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             viewModel.setStatusMessage("この端末ではカメラ撮影を利用できません。ギャラリーから選択してください。")
             return
@@ -604,6 +608,20 @@ struct GolfTrackerApp: App {
     }
 
     private func handlePickedScorecardPhotos(_ items: [PhotosPickerItem]) async {
+        // ガイド中は、アルバムへ保存したガイド用画像が選ばれたか先に確認する。
+        if viewModel.isTutorialActive {
+            let assetIds = items.map { $0.itemIdentifier }
+            let accepted = await MainActor.run {
+                viewModel.validateTutorialPhotoSelection(assetIds: assetIds)
+            }
+            if !accepted {
+                await MainActor.run {
+                    selectedPhotoItems = []
+                }
+                return
+            }
+        }
+
         defer {
             Task { @MainActor in
                 selectedPhotoItems = []

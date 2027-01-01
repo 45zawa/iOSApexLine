@@ -326,6 +326,8 @@ struct Shot: Codable, Identifiable, Equatable, Hashable, Sendable {
     var longitude: Double? = nil
     var altitudeMeters: Double? = nil
     var missDirection: String? = nil
+    /// OKパット（ホールアウト確定の1打）かどうか。Android版と同一フィールド。
+    var isConceded: Bool = false
 
     init(
         id: String = UUID().uuidString,
@@ -342,7 +344,8 @@ struct Shot: Codable, Identifiable, Equatable, Hashable, Sendable {
         latitude: Double? = nil,
         longitude: Double? = nil,
         altitudeMeters: Double? = nil,
-        missDirection: String? = nil
+        missDirection: String? = nil,
+        isConceded: Bool = false
     ) {
         self.id = id
         self.clubName = clubName
@@ -359,6 +362,7 @@ struct Shot: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.longitude = longitude
         self.altitudeMeters = altitudeMeters
         self.missDirection = missDirection
+        self.isConceded = isConceded
     }
 
     init(from decoder: Decoder) throws {
@@ -378,6 +382,7 @@ struct Shot: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
         self.altitudeMeters = try container.decodeIfPresent(Double.self, forKey: .altitudeMeters)
         self.missDirection = try container.decodeIfPresent(String.self, forKey: .missDirection)
+        self.isConceded = try container.decodeIfPresent(Bool.self, forKey: .isConceded) ?? false
     }
 
     var displayClubName: String {

@@ -3,10 +3,12 @@ import SwiftUI
 struct CourseEditorSheet: View {
     let initialCourse: GolfCourse
     let reviewMetadata: ScorecardReviewMetadata?
+    var tutorialMessage: String? = nil
     let onDismiss: () -> Void
     let onSave: (GolfCourse) -> Void
 
     @Environment(\.golfColors) private var golfColors
+    @Environment(\.colorScheme) private var colorScheme
 
     private let isFromAiReview: Bool
     private let standardPresetTees = ["レギュラー", "バック", "フロント", "レディス"]
@@ -107,6 +109,15 @@ struct CourseEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if let tutorialMessage, !tutorialMessage.isEmpty {
+                    Section {
+                        Text(tutorialMessage)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(golfColors.primary)
+                    }
+                    .listRowBackground((colorScheme == .dark ? Color.apexPrimaryContainerDark : Color.apexPrimaryContainer))
+                }
+
                 if isFromAiReview {
                     aiReviewBannerSection
                 }

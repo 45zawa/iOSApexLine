@@ -108,7 +108,8 @@ final class RoundRecordHelper {
                 ?? (course.subCourses.count > 1 ? course.subCourses[1].name : frontName)
         }
 
-        let holes = course.buildRoundHoles(
+        let isTutorialCourse = course.id == TutorialData.courseId
+        let builtHoles = course.buildRoundHoles(
             frontSubCourseId: frontSubCourseId,
             backSubCourseId: backSubCourseId,
             selectedTee: selectedTee,
@@ -124,9 +125,21 @@ final class RoundRecordHelper {
             }
         )
 
+        // ガイド用コースはティーショット追加から操作させるため、ショットなしで始める。
+        let holes = isTutorialCourse
+            ? builtHoles.map { hole -> Hole in
+                var copy = hole
+                copy.shots = []
+                return copy
+            }
+            : builtHoles
+
         let routeLabel = backName.map { "\(frontName)-\($0)" } ?? "\(frontName)(9H)"
-        let courseLabel = "\(course.name)_\(routeLabel)(\(selectedTee))"
+        let courseLabel = isTutorialCourse
+            ? TutorialData.courseName
+            : "\(course.name)_\(routeLabel)(\(selectedTee))"
         let newRound = Round(
+            id: isTutorialCourse ? TutorialData.roundId : UUID().uuidString,
             date: cleanDate,
             courseName: courseLabel,
             weather: weather,
@@ -134,9 +147,10 @@ final class RoundRecordHelper {
             holes: holes
         )
 
-        let savedFile = try? storage.saveRound(newRound)
-        let savedNames = storage.listSavedFiles()
-        let allRounds = storage.loadAllRounds()
+        // ガイド用ラウンドは保存せず、メモリ上だけのサンドボックスとして扱う。
+        let savedFile = isTutorialCourse ? nil : try? storage.saveRound(newRound)
+        let savedNames = isTutorialCourse ? state.savedFileNames : storage.listSavedFiles()
+        let allRounds = isTutorialCourse ? state.pastRounds : storage.loadAllRounds()
 
         stateBridge.updateState { state in
             state.round = newRound
@@ -265,6 +279,26 @@ final class RoundRecordHelper {
             var copy = hole
             copy.shots = hole.shots + [newShot]
             return copy
+        }
+    }
+
+    /// OKパット1打を足して次のホールへ進む（最終ホールではその場で終える）。
+    func recordConcededPuttAndNextHole() {
+        let shouldGoNext = state.hasNextHole
+        updateCurrentHoleAndSave { hole in
+            let concededPutt = Shot(
+                clubName: "PT",
+                remainingDistanceYards: 0,
+                puttDistanceMeters: 0.0,
+                surface: .GREEN,
+                isConceded: true
+            )
+            var copy = hole
+            copy.shots = hole.shots + [concededPutt]
+            return copy
+        }
+        if shouldGoNext {
+            nextHole()
         }
     }
 
@@ -456,6 +490,11 @@ final class RoundRecordHelper {
             }
             var updatedRound = round
             updatedRound.holes = updatedHoles
+            if round.id == TutorialData.roundId {
+                // ガイド中のショット変更は保存しない。
+                state.round = updatedRound
+                return
+            }
             let savedFile = try? storage.saveRound(updatedRound)
             let allRounds = storage.loadAllRounds()
 

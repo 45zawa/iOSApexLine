@@ -143,6 +143,9 @@ struct ShotBlockCard: View {
     var selectedGpsCandidateIndex: Int = -1
     var onSelectGpsCandidate: (Int) -> Void = { _ in }
     var hole: Hole? = nil
+    var isLastShot: Bool = false
+    var onCupIn: () -> Void = {}
+    var onConcedePutt: () -> Void = {}
     let onUpdate: (Shot) -> Void
     let onDelete: () -> Void
 
@@ -288,6 +291,17 @@ struct ShotBlockCard: View {
             Text(outcomeLabel)
                 .font(.caption)
                 .foregroundStyle(golfColors.primary)
+
+            if !shot.isConceded && isLastShot {
+                HStack(spacing: 8) {
+                    Button("カップイン", action: onCupIn)
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity)
+                    Button("OK（＋1・次H）", action: onConcedePutt)
+                        .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity)
+                }
+            }
         }
         .padding(12)
         .background(Color(.secondarySystemBackground))

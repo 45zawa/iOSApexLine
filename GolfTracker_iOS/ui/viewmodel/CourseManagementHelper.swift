@@ -29,10 +29,17 @@ final class CourseManagementHelper {
     }
 
     func saveOrUpdateCourse(_ course: GolfCourse) {
-        let trimmed = course.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var normalized = course
-        normalized.name = trimmed.isEmpty ? "名称未設定コース" : trimmed
-        normalized.updatedAtEpochMillis = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let isTutorial = stateBridge.getState().tutorialStep != nil
+        var normalized: GolfCourse
+        if isTutorial {
+            // ガイド中は編集内容によらず固定の練習用コースとして扱い、実データへ保存しない。
+            normalized = TutorialData.course
+        } else {
+            let trimmed = course.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            normalized = course
+            normalized.name = trimmed.isEmpty ? "名称未設定コース" : trimmed
+            normalized.updatedAtEpochMillis = Int64(Date().timeIntervalSince1970 * 1000.0)
+        }
 
         stateBridge.updateState { state in
             var current = state.savedCourses
@@ -41,7 +48,9 @@ final class CourseManagementHelper {
             } else {
                 current.insert(normalized, at: 0)
             }
-            _ = try? storage.saveCourses(current)
+            if !isTutorial {
+                _ = try? storage.saveCourses(current)
+            }
             state.savedCourses = current
             state.pendingScorecardCourse = nil
             state.pendingScorecardReviewMeta = nil
@@ -53,7 +62,9 @@ final class CourseManagementHelper {
         stateBridge.updateState { state in
             let updated = state.savedCourses.filter { $0.id != courseId }
             let finalList = updated.isEmpty ? [GolfCourse.fromTomeiPreset()] : updated
-            _ = try? storage.saveCourses(finalList)
+            if state.tutorialStep == nil {
+                _ = try? storage.saveCourses(finalList)
+            }
             state.savedCourses = finalList
             state.statusMessage = "コースを削除しました。"
         }
@@ -67,7 +78,9 @@ final class CourseManagementHelper {
                 copy.isFavorite = !course.isFavorite
                 return copy
             }
-            _ = try? storage.saveCourses(updated)
+            if state.tutorialStep == nil {
+                _ = try? storage.saveCourses(updated)
+            }
             state.savedCourses = updated
         }
     }
@@ -86,17 +99,28 @@ final class CourseManagementHelper {
     func extractCourseFromScorecardUris(_ imageUris: [String]) {
         if stateBridge.getState().isExtractingScorecard { return }
 
-        guard let extractor = scorecardExtractor else {
-            setStatusMessage("スコアカード解析器が初期化されていません。")
-            return
-        }
-
         let cleanUris = imageUris
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
         if cleanUris.isEmpty {
             setStatusMessage("解析する画像を選択または撮影してください。")
+            return
+        }
+
+        if stateBridge.getState().tutorialStep != nil {
+            // ガイド中はGeminiを呼ばず、固定の練習用コースを読み取り結果として表示する。
+            stateBridge.updateState { state in
+                state.isExtractingScorecard = false
+                state.pendingScorecardCourse = TutorialData.course
+                state.pendingScorecardReviewMeta = ScorecardReviewMetadata()
+                state.statusMessage = "ガイド用スコアカードを読み取りました。内容を確認して保存してください。"
+            }
+            return
+        }
+
+        guard let extractor = scorecardExtractor else {
+            setStatusMessage("スコアカード解析器が初期化されていません。")
             return
         }
 

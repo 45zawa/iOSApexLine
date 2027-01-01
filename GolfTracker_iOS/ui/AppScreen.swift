@@ -61,6 +61,7 @@ struct AppScreenView: View {
                     onNavigateCourseManager: { currentScreen = .courseManager },
                     onNavigateSettings: { currentScreen = .settings },
                     onNavigateFileManager: { currentScreen = .fileManager },
+                    onStartTutorial: { viewModel.startTutorial(returnScreen: .topMenu) },
                     onResumeRound: { currentScreen = .record }
                 )
 
@@ -135,7 +136,15 @@ struct AppScreenView: View {
                         currentScreen = .record
                     },
                     onClearStatusMessage: { viewModel.clearStatusMessage() },
-                    onBack: { currentScreen = .topMenu }
+                    tutorialStep: state.tutorialStep,
+                    onTutorialEvent: { viewModel.onTutorialEvent($0) },
+                    onBack: {
+                        if state.tutorialStep != nil {
+                            viewModel.endTutorial()
+                        } else {
+                            currentScreen = .topMenu
+                        }
+                    }
                 )
 
             case .settings:
@@ -165,7 +174,19 @@ struct AppScreenView: View {
                     onRestoreDefaultClubs: {
                         viewModel.restoreDefaultClubs()
                     },
-                    onBack: { currentScreen = .topMenu }
+                    tutorialStep: state.tutorialStep,
+                    tutorialGuideClubId: state.tutorialGuideClubId,
+                    statusMessage: state.statusMessage,
+                    onClearStatusMessage: { viewModel.clearStatusMessage() },
+                    onStartTutorial: { viewModel.startTutorial(returnScreen: .settings) },
+                    onTutorialEvent: { viewModel.onTutorialEvent($0) },
+                    onBack: {
+                        if state.tutorialStep != nil {
+                            viewModel.endTutorial()
+                        } else {
+                            currentScreen = .topMenu
+                        }
+                    }
                 )
 
             case .fileManager:
@@ -208,6 +229,10 @@ struct AppScreenView: View {
                             viewModel.updateHoleInfo(par: par, distance: yardage)
                         },
                         onAddShot: { viewModel.addShot() },
+                        onConcedePuttAndNextHole: { viewModel.recordConcededPuttAndNextHole() },
+                        tutorialActive: state.tutorialStep != nil,
+                        onCupIn: { viewModel.recordCupIn() },
+                        onTutorialBlocked: { viewModel.setStatusMessage($0) },
                         onUpdateShot: { viewModel.updateShot($0) },
                         onRemoveShot: { viewModel.removeShot($0) },
                         onToggleWedgeDegreeMode: { viewModel.toggleWedgeDegreeMode($0) },
@@ -237,9 +262,13 @@ struct AppScreenView: View {
                         onClearStatusMessage: { viewModel.clearStatusMessage() },
                         onNavigateScorecard: { currentScreen = .scorecard },
                         onBackToTop: {
+                            if state.tutorialStep != nil {
+                                viewModel.endTutorial()
+                            } else {
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     currentScreen = .topMenu
                                 }
+                            }
                         },
                         onEnterScreenOff: { viewModel.setScreenOff(true) }
                     )
@@ -265,6 +294,58 @@ struct AppScreenView: View {
                     onUnlock: { viewModel.setScreenOff(false) }
                 )
             }
+
+            if let tutorialStep = state.tutorialStep {
+                VStack {
+                    Spacer()
+                    TutorialCoachCard(
+                        state: state,
+                        step: tutorialStep,
+                        canResetHole: currentScreen == .record
+                            && tutorialStep.isHoleStep
+                            && !(state.currentHole?.shots.isEmpty ?? true),
+                        onEndTutorial: { viewModel.endTutorial() },
+                        onResetHole: { viewModel.resetTutorialHole() },
+                        onPrimaryAction: {
+                            switch tutorialStep {
+                            case .coursePhotoPick:
+                                onPickScorecardImagesFromGallery()
+                            case .complete:
+                                viewModel.endTutorial(completed: true)
+                            default:
+                                break
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        .alert(
+            "操作ガイドを始めますか？",
+            isPresented: Binding(
+                get: {
+                    state.showTutorialWelcome
+                        && currentScreen == .topMenu
+                        && state.tutorialStep == nil
+                },
+                // ボタン側で状態を変えるため、自動の閉じ要求では何もしない
+                // （開始失敗時はエラー付きでこのダイアログを残す）。
+                set: { _ in }
+            )
+        ) {
+            Button("ガイドを始める") {
+                viewModel.startTutorial(returnScreen: .topMenu)
+            }
+            Button("スキップ", role: .cancel) {
+                viewModel.dismissTutorialWelcome()
+            }
+        } message: {
+            if let statusMessage = state.statusMessage,
+               !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("練習用コースを使って、コース追加から3ホールの記録、クラブ設定まで実際に操作しながら覚えられます。ガイド中のデータは保存されません。\n\n\(statusMessage)")
+            } else {
+                Text("練習用コースを使って、コース追加から3ホールの記録、クラブ設定まで実際に操作しながら覚えられます。ガイド中のデータは保存されません。")
+            }
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 20, coordinateSpace: .local)
@@ -275,6 +356,11 @@ struct AppScreenView: View {
                         return
                     }
                     guard !(state.isScreenOff && currentScreen == .record) else { return }
+
+                    if state.tutorialStep != nil {
+                        viewModel.endTutorial()
+                        return
+                    }
 
                     withAnimation(.easeInOut(duration: 0.2)) {
                         switch currentScreen {
@@ -288,6 +374,21 @@ struct AppScreenView: View {
                     }
                 }
         )
+        .onChange(of: state.currentScreen) { _, newScreen in
+            // ガイドの開始・終了・クラブ設定への遷移はViewModel側で決まるため、
+            // ローカルの画面状態へ反映する。
+            let route = Self.route(for: newScreen)
+            if route != currentScreen {
+                currentScreen = route
+            }
+        }
+        .onChange(of: state.tutorialStep) { _, newStep in
+            if newStep == .courseNew {
+                courseSearchQuery = ""
+                selectedCourseTeeFilter = "すべて"
+                onClearScorecardCaptureUris()
+            }
+        }
         .onChange(of: state.isScreenOff) { _, isOff in
             syncScreenOffState(isOff: isOff)
         }
@@ -319,6 +420,18 @@ struct AppScreenView: View {
             if let targetURL = pendingKmlURL {
                 Text("ファイル: \(targetURL.lastPathComponent)")
             }
+        }
+    }
+
+    private static func route(for screen: Screen) -> AppScreenRoute {
+        switch screen {
+        case .topMenu: return .topMenu
+        case .start: return .start
+        case .courseManager: return .courseManager
+        case .settings: return .settings
+        case .fileManager: return .fileManager
+        case .record: return .record
+        case .scorecard: return .scorecard
         }
     }
 
@@ -467,6 +580,7 @@ struct TopMenuView: View {
     let onNavigateCourseManager: () -> Void
     let onNavigateSettings: () -> Void
     let onNavigateFileManager: () -> Void
+    var onStartTutorial: () -> Void = {}
     let onResumeRound: () -> Void
 
     @Environment(\.golfColors) private var golfColors
@@ -547,6 +661,12 @@ struct TopMenuView: View {
                         title: "ファイル管理",
                         description: "保存済みJSON・KMLファイルの確認・共有・削除・取込",
                         action: onNavigateFileManager
+                    )
+                    MenuButtonCard(
+                        systemImage: "book",
+                        title: "操作ガイド",
+                        description: "練習用コースで、コース追加・記録・クラブ設定を実際に操作して覚えます",
+                        action: onStartTutorial
                     )
                 }
                 .padding(16)
