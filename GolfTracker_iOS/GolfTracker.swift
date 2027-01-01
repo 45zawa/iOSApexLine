@@ -64,7 +64,7 @@ struct GolfTrackerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            GolfTrackerTheme(darkTheme: true) {
+            GolfTrackerTheme {
                 AppScreenView(
                     viewModel: viewModel,
                     onGoogleLogin: { startGoogleLogin() },
