@@ -470,6 +470,7 @@ struct TopMenuView: View {
     let onResumeRound: () -> Void
 
     @Environment(\.golfColors) private var golfColors
+    @State private var showAccountSheet: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -477,14 +478,30 @@ struct TopMenuView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ApexLineHeroBanner()
 
-                    AccountCard(
-                        state: state,
-                        onGoogleLogin: onGoogleLogin,
-                        onAppleLoginRequest: onAppleLoginRequest,
-                        onAppleLoginCompletion: onAppleLoginCompletion,
-                        onLogout: onLogout,
-                        onDeleteAccount: onDeleteAccount
-                    )
+                    // ログイン済みのアカウントは右上チップに畳む。未ログイン時だけ
+                    // ログイン導線をカードで出す（ログインしてからラウンド開始する流れのため）。
+                    if !state.isSignedIn {
+                        LoginCard(
+                            state: state,
+                            onGoogleLogin: onGoogleLogin,
+                            onAppleLoginRequest: onAppleLoginRequest,
+                            onAppleLoginCompletion: onAppleLoginCompletion
+                        )
+                    }
+
+                    if let errorMessage = state.authErrorMessage,
+                       !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    if let statusMessage = state.statusMessage,
+                       !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(golfColors.primary)
+                    }
 
                     if let round = activeRound {
                         VStack(alignment: .leading, spacing: 6) {
@@ -532,48 +549,92 @@ struct TopMenuView: View {
             }
             .navigationTitle("APEX LINE")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if state.isSignedIn {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        AccountChip(state: state) {
+                            showAccountSheet = true
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showAccountSheet) {
+                AccountSheet(
+                    state: state,
+                    onLogout: onLogout,
+                    onDeleteAccount: onDeleteAccount
+                )
+            }
+            .onChange(of: state.isSignedIn) { _, isSignedIn in
+                // ログアウト・アカウント削除が完了したらシートを閉じる
+                if !isSignedIn {
+                    showAccountSheet = false
+                }
+            }
         }
     }
 }
 
-private struct AccountCard: View {
+/// 右上のアカウントチップ。イニシャル1文字だけ出し、タップでシートを開く。
+private struct AccountChip: View {
     let state: GolfUiState
-    let onGoogleLogin: () -> Void
-    let onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void
-    let onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(accountInitial(state: state))
+                .font(.headline.bold())
+                .foregroundStyle(Color.apexPrimary)
+                .frame(width: 36, height: 36)
+                .background(Color.apexPrimaryContainer)
+                .clipShape(Circle())
+        }
+        .accessibilityLabel("アカウント")
+    }
+}
+
+private func accountInitial(state: GolfUiState) -> String {
+    let name = (state.authDisplayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if let first = name.first {
+        return String(first)
+    }
+    let email = (state.authEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if let first = email.first {
+        return String(first).uppercased()
+    }
+    return "?"
+}
+
+/// チップをタップしたときのアカウント詳細。メール・ログアウト・アカウント削除を出す（UIDは出さない）。
+private struct AccountSheet: View {
+    let state: GolfUiState
     let onLogout: () -> Void
     let onDeleteAccount: () -> Void
 
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.golfColors) private var golfColors
     @State private var showDeleteAccountConfirmation: Bool = false
 
-    @Environment(\.golfColors) private var golfColors
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("アカウント")
-                    .font(.headline.bold())
-                Spacer()
-                Text(state.isSignedIn ? "ログイン中" : "未ログイン")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(state.isSignedIn ? golfColors.primary : .secondary)
-            }
-
-            if state.isSignedIn {
-                Text("表示名: \(state.authDisplayName ?? "未設定")")
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                if let displayName = state.authDisplayName,
+                   !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(displayName)
+                        .font(.headline.bold())
+                }
+                Text(state.authEmail ?? "メール未設定")
                     .font(.subheadline)
-                Text("メール: \(state.authEmail ?? "未設定")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("UID: \(state.authUid ?? "")")
-                    .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Button(state.isAuthLoading ? "処理中..." : "ログアウト", action: onLogout)
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-                    .disabled(state.isAuthLoading)
-                    .padding(.top, 4)
+                Button(state.isAuthLoading ? "処理中..." : "ログアウト") {
+                    dismiss()
+                    onLogout()
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+                .disabled(state.isAuthLoading)
+                .padding(.top, 8)
 
                 Button(role: .destructive) {
                     showDeleteAccountConfirmation = true
@@ -583,44 +644,38 @@ private struct AccountCard: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(state.isAuthLoading)
-                .padding(.top, 4)
-            } else {
-                Text("未ログイン状態です。GoogleまたはAppleアカウントでサインインしてください。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
-                Button(state.isAuthLoading ? "認証中..." : "Googleでログイン", action: onGoogleLogin)
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
-                    .disabled(state.isAuthLoading)
-                    .padding(.top, 4)
-
-                SignInWithAppleButton(.signIn) { request in
-                    onAppleLoginRequest(request)
-                } onCompletion: { result in
-                    onAppleLoginCompletion(result)
+                if let errorMessage = state.authErrorMessage,
+                   !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
-                .signInWithAppleButtonStyle(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .disabled(state.isAuthLoading)
-                .padding(.top, 4)
-            }
 
-            if let errorMessage = state.authErrorMessage,
-               !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
+                if let statusMessage = state.statusMessage,
+                   !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(golfColors.primary)
+                }
 
-            if let statusMessage = state.statusMessage,
-               !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(golfColors.primary)
+                Spacer()
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .navigationTitle("アカウント")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("閉じる") {
+                        dismiss()
+                    }
+                }
             }
         }
+        .presentationDetents([.medium])
+        // 削除の本人確認（Google/Appleのサインイン画面）はシートの上に出るため、
+        // 確認後はシートを閉じずに開始し、完了（未ログイン化）でホーム側が閉じる。
         .alert("アカウントを削除しますか？", isPresented: $showDeleteAccountConfirmation) {
             Button("キャンセル", role: .cancel) {}
             Button("削除する", role: .destructive) {
@@ -628,6 +683,48 @@ private struct AccountCard: View {
             }
         } message: {
             Text("Firebaseアカウントと、クラウドに保存したラウンドデータが削除され、元に戻せません。\n\n端末内に保存したラウンド記録・コース・設定は削除されず残ります（不要な場合はファイル管理から削除するか、アプリを削除してください）。\n\n削除の前に本人確認のため、GoogleまたはAppleのサインイン画面が表示されます。")
+        }
+    }
+}
+
+/// 未ログイン時だけ出すログインカード。
+private struct LoginCard: View {
+    let state: GolfUiState
+    let onGoogleLogin: () -> Void
+    let onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void
+    let onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("アカウント")
+                    .font(.headline.bold())
+                Spacer()
+                Text("未ログイン")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("未ログイン状態です。GoogleまたはAppleアカウントでサインインしてください。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Button(state.isAuthLoading ? "認証中..." : "Googleでログイン", action: onGoogleLogin)
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+                .disabled(state.isAuthLoading)
+                .padding(.top, 4)
+
+            SignInWithAppleButton(.signIn) { request in
+                onAppleLoginRequest(request)
+            } onCompletion: { result in
+                onAppleLoginCompletion(result)
+            }
+            .signInWithAppleButtonStyle(.black)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .disabled(state.isAuthLoading)
+            .padding(.top, 4)
         }
         .padding(14)
         .background(Color(.secondarySystemBackground))
