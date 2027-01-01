@@ -77,6 +77,7 @@ struct GolfTrackerApp: App {
                     onAppleLoginRequest: { request in configureAppleLoginRequest(request) },
                     onAppleLoginCompletion: { result in handleAppleLoginCompletion(result) },
                     onLogout: { startLogout() },
+                    onDeleteAccount: { startAccountDeletion() },
                     onRequestShotLocation: { shotId in
                         requestLocationForShot(shotId: shotId)
                     },
@@ -347,6 +348,170 @@ struct GolfTrackerApp: App {
         viewModel.setAuthLoading(false)
     }
 
+    // MARK: - Account Deletion (審査ガイドライン5.1.1(v))
+
+    // 流れ: 本人確認（再認証）→ Appleトークン失効（Appleの場合）→
+    // クラウドデータ削除（users/{uid}/rounds/* と users/{uid}）→ Firebase Authユーザー削除。
+    // 再認証を最初に行うことで、削除途中で requiresRecentLogin に当たって
+    // 「データだけ消えた」状態になるのを避ける。
+    // 端末内のラウンド記録・コース・設定はアカウントに紐付いていない
+    // （ログイン前や別アカウントでも同じファイルを共有する）ため削除せず残し、
+    // 確認ダイアログでもその旨を明記している。
+    private func startAccountDeletion() {
+        guard !viewModel.uiState.isAuthLoading else { return }
+        guard let user = Auth.auth().currentUser else {
+            let msg = "ログインしていないため、アカウントを削除できません。"
+            viewModel.setAuthError(msg)
+            viewModel.setStatusMessage(msg)
+            return
+        }
+        viewModel.setAuthLoading(true)
+        viewModel.setStatusMessage("アカウント削除の本人確認をしています...")
+        Task { @MainActor in
+            await performAccountDeletion(user: user)
+        }
+    }
+
+    @MainActor
+    private func performAccountDeletion(user: User) async {
+        // 1. 本人確認（再認証）。Appleの場合は失効用のauthorizationCodeも受け取る
+        var appleAuthorizationCode: String? = nil
+        let providerIDs = user.providerData.map(\.providerID)
+        do {
+            if providerIDs.contains("apple.com") {
+                appleAuthorizationCode = try await reauthenticateWithApple(user: user)
+            } else if providerIDs.contains("google.com") {
+                try await reauthenticateWithGoogle(user: user)
+            }
+            // Google/Apple以外のプロバイダはこのアプリでは作成されないため、
+            // その場合は再認証なしで進み、requiresRecentLoginなら下で案内する
+        } catch {
+            if isAuthCancellation(error) {
+                viewModel.setAuthError(nil)
+                viewModel.setStatusMessage("アカウント削除をキャンセルしました。何も削除されていません。")
+            } else {
+                let msg = "本人確認に失敗したため、アカウント削除を中止しました。何も削除されていません: \(error.localizedDescription)"
+                viewModel.setAuthError(msg)
+                viewModel.setStatusMessage(msg)
+            }
+            viewModel.setAuthLoading(false)
+            return
+        }
+
+        // 2. Appleトークンの失効（Sign in with Apple利用時の要件）。
+        //    Firebase側にServices IDとOAuthコードフロー設定（Team ID・Key ID・.p8キー）が
+        //    入っていないと失敗する。その場合でもアカウント削除自体は止めず、
+        //    完了メッセージで失効できなかったことを伝える。
+        var appleRevokeFailure: String? = nil
+        if let appleAuthorizationCode {
+            do {
+                try await Auth.auth().revokeToken(withAuthorizationCode: appleAuthorizationCode)
+            } catch {
+                appleRevokeFailure = error.localizedDescription
+            }
+        }
+
+        // 3. クラウドデータの削除（Authユーザーより先。逆だと権限で消せなくなる）
+        do {
+            try await viewModel.deleteCloudData(uid: user.uid)
+        } catch {
+            var msg = "クラウドデータの削除に失敗したため、アカウントは削除されていません。通信環境を確認して、もう一度お試しください: \(error.localizedDescription)"
+            if let appleRevokeFailure {
+                msg += "（Appleトークンの失効も失敗しています: \(appleRevokeFailure)）"
+            }
+            viewModel.setAuthError(msg)
+            viewModel.setStatusMessage(msg)
+            viewModel.setAuthLoading(false)
+            return
+        }
+
+        // 4. Firebase Authユーザー本体の削除
+        do {
+            try await user.delete()
+        } catch {
+            let nsError = error as NSError
+            let msg: String
+            if nsError.code == AuthErrorCode.requiresRecentLogin.rawValue {
+                msg = "クラウドデータは削除しましたが、アカウント本体の削除には再ログインが必要です。一度ログアウトして再ログインした直後に、もう一度「アカウントを削除」を実行してください。"
+            } else {
+                msg = "クラウドデータは削除しましたが、アカウント本体の削除に失敗しました。もう一度「アカウントを削除」を実行してください: \(error.localizedDescription)"
+            }
+            viewModel.refreshAuthUser()
+            viewModel.setAuthError(msg)
+            viewModel.setStatusMessage(msg)
+            viewModel.setAuthLoading(false)
+            return
+        }
+
+        GIDSignIn.sharedInstance.signOut()
+        currentAppleNonce = nil
+        viewModel.refreshAuthUser()
+        viewModel.setAuthError(nil)
+        if let appleRevokeFailure {
+            viewModel.setStatusMessage("アカウントとクラウドデータを削除しました。ただしAppleトークンの失効に失敗しました（\(appleRevokeFailure)）。設定アプリの「Appleでサインイン」から連携を解除できます。端末内のラウンド記録は残っています。")
+        } else {
+            viewModel.setStatusMessage("アカウントとクラウドデータを削除しました。端末内のラウンド記録は残っています。")
+        }
+        viewModel.setAuthLoading(false)
+    }
+
+    private func reauthenticateWithGoogle(user: User) async throws {
+        guard let clientID = FirebaseApp.app()?.options.clientID else {
+            throw AccountDeletionError(message: "GoogleService-Info.plist の CLIENT_ID が見つかりません。")
+        }
+        guard let presentingVC = topViewControllerForAuth() else {
+            throw AccountDeletionError(message: "本人確認画面を表示できませんでした。")
+        }
+
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+        let credential: AuthCredential = try await withCheckedThrowingContinuation { continuation in
+            GIDSignIn.sharedInstance.signIn(withPresenting: presentingVC) { result, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let googleUser = result?.user,
+                      let idToken = googleUser.idToken?.tokenString else {
+                    continuation.resume(throwing: AccountDeletionError(message: "Googleトークンを取得できませんでした。"))
+                    return
+                }
+                continuation.resume(returning: GoogleAuthProvider.credential(
+                    withIDToken: idToken,
+                    accessToken: googleUser.accessToken.tokenString
+                ))
+            }
+        }
+        // 別アカウントを選んだ場合はここで失敗し、何も削除されない
+        _ = try await user.reauthenticate(with: credential)
+    }
+
+    /// 戻り値はAppleトークン失効用のauthorizationCode（取れなければnil）
+    private func reauthenticateWithApple(user: User) async throws -> String? {
+        let nonce = randomNonceString()
+        let appleIDCredential = try await AppleReauthenticationPresenter.authorize(nonceHash: sha256(nonce))
+        guard let identityToken = appleIDCredential.identityToken,
+              let idTokenString = String(data: identityToken, encoding: .utf8) else {
+            throw AccountDeletionError(message: "Appleトークンを取得できませんでした。")
+        }
+        let credential = OAuthProvider.appleCredential(
+            withIDToken: idTokenString,
+            rawNonce: nonce,
+            fullName: appleIDCredential.fullName
+        )
+        _ = try await user.reauthenticate(with: credential)
+        guard let authorizationCode = appleIDCredential.authorizationCode else { return nil }
+        return String(data: authorizationCode, encoding: .utf8)
+    }
+
+    private func isAuthCancellation(_ error: Error) -> Bool {
+        if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+            return true
+        }
+        // GoogleSignInのキャンセルは GIDSignInError.canceled（-5）
+        let nsError = error as NSError
+        return nsError.domain == "com.google.GIDSignIn" && nsError.code == -5
+    }
+
     private func topViewControllerForAuth() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let root = scenes
@@ -518,6 +683,75 @@ struct GolfTrackerApp: App {
             UIScreen.main.brightness = restored
             originalScreenBrightness = nil
         }
+    }
+}
+
+// MARK: - Account Deletion Helpers
+
+private struct AccountDeletionError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// アカウント削除の本人確認用に、Sign in with Appleのシートをプログラムから出す。
+/// （ログイン用のSignInWithAppleButtonはボタン押下でしか出せないため）
+private final class AppleReauthenticationPresenter: NSObject,
+    ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding {
+
+    private var continuation: CheckedContinuation<ASAuthorizationAppleIDCredential, Error>?
+    // シート表示中は自分を保持し、完了したら解放する
+    private var selfRetain: AppleReauthenticationPresenter?
+
+    @MainActor
+    static func authorize(nonceHash: String) async throws -> ASAuthorizationAppleIDCredential {
+        let presenter = AppleReauthenticationPresenter()
+        return try await presenter.authorize(nonceHash: nonceHash)
+    }
+
+    @MainActor
+    private func authorize(nonceHash: String) async throws -> ASAuthorizationAppleIDCredential {
+        selfRetain = self
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.requestedScopes = [.fullName, .email]
+            request.nonce = nonceHash
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = self
+            controller.presentationContextProvider = self
+            controller.performRequests()
+        }
+    }
+
+    func authorizationController(
+        controller: ASAuthorizationController,
+        didCompleteWithAuthorization authorization: ASAuthorization
+    ) {
+        defer { selfRetain = nil }
+        if let credential = authorization.credential as? ASAuthorizationAppleIDCredential {
+            continuation?.resume(returning: credential)
+        } else {
+            continuation?.resume(throwing: AccountDeletionError(message: "Appleトークンを取得できませんでした。"))
+        }
+        continuation = nil
+    }
+
+    func authorizationController(
+        controller: ASAuthorizationController,
+        didCompleteWithError error: Error
+    ) {
+        defer { selfRetain = nil }
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first(where: { $0.activationState == .foregroundActive })?
+            .windows.first(where: { $0.isKeyWindow })
+            ?? scenes.flatMap(\.windows).first
+            ?? ASPresentationAnchor()
     }
 }
 

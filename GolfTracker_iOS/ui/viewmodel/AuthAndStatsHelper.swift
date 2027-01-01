@@ -122,6 +122,31 @@ final class AuthAndStatsHelper {
         }
     }
 
+    /// アカウント削除時に、そのユーザーのクラウドデータを消す。
+    /// このアプリがFirestoreへ書くのは users/{uid}（メタ情報）と
+    /// users/{uid}/rounds/{roundId}（同期したラウンド）だけなので、その範囲を漏れなく消す。
+    /// （クライアントSDKではサブコレクションの一覧取得ができないため、
+    ///   将来サブコレクションを増やしたらここにも削除を追加すること）
+    /// Authユーザーの削除より先に呼ぶこと（先にAuthを消すと権限でデータが消せなくなる）。
+    func deleteCloudData(uid: String) async throws {
+        let userDocRef = firestore.collection("users").document(uid)
+        let roundsRef = userDocRef.collection("rounds")
+
+        // バッチ上限（500件）に当たらないよう400件ずつ消す
+        while true {
+            let snapshot = try await roundsRef.limit(to: 400).getDocuments()
+            if snapshot.documents.isEmpty { break }
+            let batch = firestore.batch()
+            for document in snapshot.documents {
+                batch.deleteDocument(document.reference)
+            }
+            try await batch.commit()
+            if snapshot.documents.count < 400 { break }
+        }
+
+        try await userDocRef.delete()
+    }
+
     private func setStatusMessage(_ message: String) {
         stateBridge.updateState { state in
             state.statusMessage = message

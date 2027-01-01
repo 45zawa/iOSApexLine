@@ -17,6 +17,7 @@ struct AppScreenView: View {
     var onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void = { _ in }
     var onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void = { _ in }
     var onLogout: () -> Void = {}
+    var onDeleteAccount: () -> Void = {}
     var onRequestShotLocation: (String) -> Void = { _ in }
     var onExportRoundKmlOnly: () -> URL? = { nil }
     var onExportHoleKmlOnly: () -> URL? = { nil }
@@ -55,6 +56,7 @@ struct AppScreenView: View {
                     onAppleLoginRequest: onAppleLoginRequest,
                     onAppleLoginCompletion: onAppleLoginCompletion,
                     onLogout: onLogout,
+                    onDeleteAccount: onDeleteAccount,
                     onNavigateStart: { currentScreen = .start },
                     onNavigateCourseManager: { currentScreen = .courseManager },
                     onNavigateSettings: { currentScreen = .settings },
@@ -460,6 +462,7 @@ struct TopMenuView: View {
     var onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void = { _ in }
     var onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void = { _ in }
     var onLogout: () -> Void = {}
+    var onDeleteAccount: () -> Void = {}
     let onNavigateStart: () -> Void
     let onNavigateCourseManager: () -> Void
     let onNavigateSettings: () -> Void
@@ -479,7 +482,8 @@ struct TopMenuView: View {
                         onGoogleLogin: onGoogleLogin,
                         onAppleLoginRequest: onAppleLoginRequest,
                         onAppleLoginCompletion: onAppleLoginCompletion,
-                        onLogout: onLogout
+                        onLogout: onLogout,
+                        onDeleteAccount: onDeleteAccount
                     )
 
                     if let round = activeRound {
@@ -538,6 +542,9 @@ private struct AccountCard: View {
     let onAppleLoginRequest: (ASAuthorizationAppleIDRequest) -> Void
     let onAppleLoginCompletion: (Result<ASAuthorization, Error>) -> Void
     let onLogout: () -> Void
+    let onDeleteAccount: () -> Void
+
+    @State private var showDeleteAccountConfirmation: Bool = false
 
     @Environment(\.golfColors) private var golfColors
 
@@ -567,6 +574,16 @@ private struct AccountCard: View {
                     .frame(maxWidth: .infinity)
                     .disabled(state.isAuthLoading)
                     .padding(.top, 4)
+
+                Button(role: .destructive) {
+                    showDeleteAccountConfirmation = true
+                } label: {
+                    Text("アカウントを削除")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(state.isAuthLoading)
+                .padding(.top, 4)
             } else {
                 Text("未ログイン状態です。GoogleまたはAppleアカウントでサインインしてください。")
                     .font(.caption)
@@ -596,6 +613,21 @@ private struct AccountCard: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
+
+            if let statusMessage = state.statusMessage,
+               !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(golfColors.primary)
+            }
+        }
+        .alert("アカウントを削除しますか？", isPresented: $showDeleteAccountConfirmation) {
+            Button("キャンセル", role: .cancel) {}
+            Button("削除する", role: .destructive) {
+                onDeleteAccount()
+            }
+        } message: {
+            Text("Firebaseアカウントと、クラウドに保存したラウンドデータが削除され、元に戻せません。\n\n端末内に保存したラウンド記録・コース・設定は削除されず残ります（不要な場合はファイル管理から削除するか、アプリを削除してください）。\n\n削除の前に本人確認のため、GoogleまたはAppleのサインイン画面が表示されます。")
         }
         .padding(14)
         .background(Color(.secondarySystemBackground))

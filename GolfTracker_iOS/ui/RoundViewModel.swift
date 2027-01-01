@@ -257,6 +257,11 @@ final class RoundViewModel {
         authAndStatsHelper.syncRoundToFirestore(targetRound: targetRound)
     }
 
+    /// アカウント削除用。users/{uid} と users/{uid}/rounds/* を消す（Auth削除より先に呼ぶ）。
+    func deleteCloudData(uid: String) async throws {
+        try await authAndStatsHelper.deleteCloudData(uid: uid)
+    }
+
     func setFetchingLocation(_ fetching: Bool) { roundRecordHelper.setFetchingLocation(fetching) }
     func setScreenOff(_ screenOff: Bool) { roundRecordHelper.setScreenOff(screenOff) }
 
