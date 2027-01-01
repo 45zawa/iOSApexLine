@@ -6,6 +6,7 @@ struct HoleHeader: View {
     let hasNext: Bool
     let onPrev: () -> Void
     let onNext: () -> Void
+    var onBackToTop: () -> Void = {}
     var onFinishRound: () -> Void = {}
     let onUpdateHoleInfo: (Int, Int) -> Void
     let onOpenScorecard: () -> Void
@@ -15,24 +16,41 @@ struct HoleHeader: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            VStack(spacing: 2) {
-                Text("\(hole.displayHoleLabel)  Par \(hole.par) /\(hole.totalDistance)y")
-                    .font(.headline.bold())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+            ZStack {
+                VStack(spacing: 2) {
+                    Text("\(hole.displayHoleLabel)  Par \(hole.par) /\(hole.totalDistance)y")
+                        .font(.headline.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
-                Text("スコア: \(hole.score) (\(hole.putts)パット)")
-                    .font(.subheadline)
-                    .lineLimit(1)
+                    Text("スコア: \(hole.score) (\(hole.putts)パット)")
+                        .font(.subheadline)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+
+                HStack {
+                    Button(action: onBackToTop) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "chevron.left")
+                                .font(.caption.weight(.semibold))
+                            Text("トップ")
+                                .font(.caption.weight(.medium))
+                        }
+                        .foregroundStyle(golfColors.primary)
+                        .padding(.vertical, 4)
+                    }
+                    Spacer()
+                }
             }
-            .frame(maxWidth: .infinity)
+
 
             HStack {
                 Button(action: onPrev) {
                     Text("＜前H")
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
-                        .foregroundStyle(hasPrev ? Color.primary : Color.primary.opacity(0.35))
+                        .foregroundStyle(hasPrev ? golfColors.primary : golfColors.primary.opacity(0.35))
                         .padding(.vertical, 4)
                 }
                 .disabled(!hasPrev)

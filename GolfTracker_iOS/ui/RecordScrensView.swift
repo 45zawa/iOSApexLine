@@ -19,6 +19,7 @@ struct RecordHoleScreen: View {
     var onPickKmlToImport: () -> Void = {}
     var onClearStatusMessage: () -> Void = {}
     let onNavigateScorecard: () -> Void
+    var onBackToTop: () -> Void = {}
     var onEnterScreenOff: () -> Void = {}
 
     @State private var showFinishScorecard = false
@@ -54,6 +55,7 @@ struct RecordHoleScreen: View {
                     hasNext: state.hasNextHole,
                     onPrev: onPrevHole,
                     onNext: onNextHole,
+                    onBackToTop: onBackToTop,
                     onFinishRound: { showFinishScorecard = true },
                     onUpdateHoleInfo: onUpdateHoleInfo,
                     onOpenScorecard: onNavigateScorecard,

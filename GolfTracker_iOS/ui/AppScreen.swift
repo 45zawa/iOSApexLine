@@ -1,0 +1,632 @@
+import SwiftUI
+
+enum AppScreenRoute: String, Equatable, Sendable {
+    case topMenu = "TOP_MENU"
+    case start = "START"
+    case courseManager = "COURSE_MANAGER"
+    case settings = "SETTINGS"
+    case fileManager = "FILE_MANAGER"
+    case record = "RECORD"
+    case scorecard = "SCORECARD"
+}
+
+struct AppScreenView: View {
+    var viewModel: RoundViewModel
+    var onGoogleLogin: () -> Void = {}
+    var onGoogleLogout: () -> Void = {}
+    var onRequestShotLocation: (String) -> Void = { _ in }
+    var onExportRoundKmlOnly: () -> URL? = { nil }
+    var onExportHoleKmlOnly: () -> URL? = { nil }
+    var onExportAndShareRoundKml: () -> Void = {}
+    var onExportAndShareHoleKml: () -> Void = {}
+    var onExportAndShareRoundJson: () -> Void = {}
+    var onShareExistingKmlFile: (URL) -> Void = { _ in }
+    var onOpenKmlInGoogleEarth: (URL) -> Void = { _ in }
+    var onPickKmlToImport: () -> Void = {}
+    var onScreenOffStateChanged: (Bool) -> Void = { _ in }
+    var scorecardCaptureUris: [String] = []
+    var onCaptureSingleScorecardAndExtract: () -> Void = {}
+    var onAddScorecardPhotoForMultiScan: () -> Void = {}
+    var onRemoveScorecardCaptureUri: (String) -> Void = { _ in }
+    var onClearScorecardCaptureUris: () -> Void = {}
+    var onExtractCapturedScorecardPhotos: () -> Void = {}
+    var onPickScorecardImagesFromGallery: () -> Void = {}
+
+    @State private var currentScreen: AppScreenRoute = .topMenu
+    @State private var pendingKmlURL: URL? = nil
+    @State private var courseSearchQuery: String = ""
+    @State private var selectedCourseTeeFilter: String = "すべて"
+
+    private var state: GolfUiState { viewModel.uiState }
+
+    var body: some View {
+        let activeRound = state.round
+
+        ZStack {
+            switch currentScreen {
+            case .topMenu:
+                TopMenuView(
+                    state: state,
+                    activeRound: activeRound,
+                    onGoogleLogin: onGoogleLogin,
+                    onGoogleLogout: onGoogleLogout,
+                    onNavigateStart: { currentScreen = .start },
+                    onNavigateCourseManager: { currentScreen = .courseManager },
+                    onNavigateSettings: { currentScreen = .settings },
+                    onNavigateFileManager: { currentScreen = .fileManager },
+                    onResumeRound: { currentScreen = .record }
+                )
+
+            case .start:
+                RoundStartView(
+                    savedFiles: state.savedFileNames,
+                    savedCourses: state.savedCourses,
+                    onStartRoundPreset: { date, route in
+                        viewModel.startNewRound(date: date, route: route)
+                        currentScreen = .record
+                    },
+                    onStartRoundFromCourse: { date, course, frontId, backId, tee, weather, wind in
+                        viewModel.startRoundFromSavedCourse(
+                            date: date,
+                            course: course,
+                            frontSubCourseId: frontId,
+                            backSubCourseId: backId,
+                            selectedTee: tee,
+                            weather: weather,
+                            wind: wind
+                        )
+                        currentScreen = .record
+                    },
+                    onStartTestRound: {
+                        viewModel.startTestRound()
+                        currentScreen = .record
+                    },
+                    onOpenCourseManager: { currentScreen = .courseManager },
+                    onOpenCourseManagerWithInitialQuery: { query in
+                        courseSearchQuery = query
+                        currentScreen = .courseManager
+                    },
+                    onToggleFavorite: { courseId in
+                        viewModel.toggleCourseFavorite(courseId)
+                    },
+                    onLoadRound: { fileName in
+                        viewModel.loadSavedRound(fileName)
+                        currentScreen = .record
+                    },
+                    onBack: { currentScreen = .topMenu }
+                )
+
+            case .courseManager:
+                CourseManagerView(
+                    courses: filteredCourses(from: state.savedCourses),
+                    searchQuery: courseSearchQuery,
+                    selectedTeeFilter: selectedCourseTeeFilter,
+                    statusMessage: state.statusMessage,
+                    isExtractingScorecard: state.isExtractingScorecard,
+                    pendingScorecardCourse: state.pendingScorecardCourse,
+                    pendingScorecardReviewMeta: state.pendingScorecardReviewMeta,
+                    scorecardCaptureUris: scorecardCaptureUris,
+                    onCaptureSingleScorecardAndExtract: onCaptureSingleScorecardAndExtract,
+                    onAddScorecardPhotoForMultiScan: onAddScorecardPhotoForMultiScan,
+                    onRemoveScorecardCaptureUri: onRemoveScorecardCaptureUri,
+                    onClearScorecardCaptureUris: onClearScorecardCaptureUris,
+                    onExtractCapturedScorecardPhotos: onExtractCapturedScorecardPhotos,
+                    onPickScorecardImagesFromGallery: onPickScorecardImagesFromGallery,
+                    onDismissPendingScorecardReview: { viewModel.clearPendingScorecardReview() },
+                    onSearchQueryChange: { courseSearchQuery = $0 },
+                    onSelectTeeFilter: { selectedCourseTeeFilter = $0 },
+                    onSaveCourse: { viewModel.saveOrUpdateCourse($0) },
+                    onDeleteCourse: { viewModel.deleteCourse($0) },
+                    onStartRoundWithCourse: { date, course, frontId, backId, tee in
+                        viewModel.startRoundFromSavedCourse(
+                            date: date,
+                            course: course,
+                            frontSubCourseId: frontId,
+                            backSubCourseId: backId,
+                            selectedTee: tee
+                        )
+                        currentScreen = .record
+                    },
+                    onClearStatusMessage: { viewModel.clearStatusMessage() },
+                    onBack: { currentScreen = .topMenu }
+                )
+
+            case .settings:
+                SettingsView(
+                    userSettings: state.userSettings,
+                    onUpdateSettings: { transform in
+                        viewModel.updateUserSettings(transform)
+                    },
+                    onAddCustomClub: { label, distance in
+                        viewModel.addCustomClub(label: label, defaultDistanceYards: distance)
+                    },
+                    onRemoveCustomClub: { clubId in
+                        viewModel.removeCustomClub(clubId)
+                    },
+                    onMoveClubUp: { index in
+                        viewModel.moveClubUp(index)
+                    },
+                    onMoveClubDown: { index in
+                        viewModel.moveClubDown(index)
+                    },
+                    onChangeWedgeDegree: { clubId, degree in
+                        viewModel.updateWedgeDegree(clubId: clubId, deltaDegrees: degree)
+                    },
+                    onAddWedgeClub: { degree, distance in
+                        viewModel.addWedgeClub(initialDegree: degree, defaultDistanceYards: distance)
+                    },
+                    onRestoreDefaultClubs: {
+                        viewModel.restoreDefaultClubs()
+                    },
+                    onBack: { currentScreen = .topMenu }
+                )
+
+            case .fileManager:
+                FileManagerView(
+                    savedFiles: state.savedFileNames,
+                    savedKmlFiles: state.savedKmlFileNames,
+                    onLoadRound: { fileName in
+                        viewModel.loadSavedRound(fileName)
+                        currentScreen = .record
+                    },
+                    onLoadRoundData: { fileName in
+                        viewModel.getRoundData(fileName: fileName)
+                    },
+                    onDeleteFile: { fileName in
+                        viewModel.deleteFile(fileName: fileName)
+                    },
+                    onDeleteKmlFile: { fileName in
+                        viewModel.deleteKmlFile(fileName: fileName)
+                    },
+                    onShareKmlFileName: { fileName in
+                        if let url = viewModel.getSavedKmlFile(fileName) {
+                            pendingKmlURL = url
+                        } else {
+                            viewModel.setStatusMessage("KMLファイルが見つかりません: \(fileName)")
+                        }
+                    },
+                    onPickKmlToImport: onPickKmlToImport,
+                    onBack: { currentScreen = .topMenu }
+                )
+
+            case .record:
+                if let hole = state.currentHole {
+                    RecordHoleScreen(
+                        state: state,
+                        hole: hole,
+                        
+                        onPrevHole: { viewModel.prevHole() },
+                        onNextHole: { viewModel.nextHole() },
+                        onUpdateHoleInfo: { par, yardage in
+                            viewModel.updateHoleInfo(par: par, distance: yardage)
+                        },
+                        onAddShot: { viewModel.addShot() },
+                        onUpdateShot: { viewModel.updateShot($0) },
+                        onRemoveShot: { viewModel.removeShot($0) },
+                        onToggleWedgeDegreeMode: { viewModel.toggleWedgeDegreeMode($0) },
+                        onRequestShotLocation: onRequestShotLocation,
+                        onSelectGpsCandidate: { shotId, index in
+                            viewModel.selectShotGpsCandidate(shotId: shotId, candidateIndex: index)
+                        },
+                        onSyncRoundToFirestore: {
+                            viewModel.syncRoundToFirestore(targetRound: activeRound)
+                        },
+                        onExportAndShareRoundKml: {
+                            if let exported = onExportRoundKmlOnly() {
+                                pendingKmlURL = exported
+                            } else {
+                                onExportAndShareRoundKml()
+                            }
+                        },
+                        onExportAndShareHoleKml: {
+                            if let exported = onExportHoleKmlOnly() {
+                                pendingKmlURL = exported
+                            } else {
+                                onExportAndShareHoleKml()
+                            }
+                        },
+                        onExportAndShareRoundJson: onExportAndShareRoundJson,
+                        onPickKmlToImport: onPickKmlToImport,
+                        onClearStatusMessage: { viewModel.clearStatusMessage() },
+                        onNavigateScorecard: { currentScreen = .scorecard },
+                        onBackToTop: {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    currentScreen = .topMenu
+                                }
+                        },
+                        onEnterScreenOff: { viewModel.setScreenOff(true) }
+                    )
+                }
+
+            case .scorecard:
+                if let round = activeRound {
+                    ScorecardScreen(
+                        round: round,
+                        savedFileName: state.lastSavedFileName,
+                        onSelectHole: { holeIndex in
+                            viewModel.goToHole(holeIndex)
+                            currentScreen = .record
+                        },
+                        onBack: { currentScreen = .record }
+                    )
+                }
+            }
+
+            if state.isScreenOff && currentScreen == .record {
+                ScreenOffBlackoutOverlay(
+                    isFetchingLocation: state.isFetchingLocation,
+                    onUnlock: { viewModel.setScreenOff(false) }
+                )
+            }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20, coordinateSpace: .local)
+                .onEnded { value in
+                    guard value.startLocation.x <= 30 else { return }
+                    guard value.translation.width > 80,
+                          abs(value.translation.width) > abs(value.translation.height) * 1.5 else {
+                        return
+                    }
+                    guard !(state.isScreenOff && currentScreen == .record) else { return }
+
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        switch currentScreen {
+                        case .topMenu:
+                            break
+                        case .scorecard:
+                            currentScreen = .record
+                        case .start, .courseManager, .settings, .fileManager, .record:
+                            currentScreen = .topMenu
+                        }
+                    }
+                }
+        )
+        .onChange(of: state.isScreenOff) { _, isOff in
+            syncScreenOffState(isOff: isOff)
+        }
+        .onChange(of: currentScreen) { _, _ in
+            syncScreenOffState(isOff: state.isScreenOff)
+        }
+        .confirmationDialog(
+            "KMLファイルの出力方法",
+            isPresented: Binding(
+                get: { pendingKmlURL != nil },
+                set: { if !$0 { pendingKmlURL = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let targetURL = pendingKmlURL {
+                Button("Google Earthで開く") {
+                    pendingKmlURL = nil
+                    onOpenKmlInGoogleEarth(targetURL)
+                }
+                Button("他のアプリで共有") {
+                    pendingKmlURL = nil
+                    onShareExistingKmlFile(targetURL)
+                }
+            }
+            Button("キャンセル", role: .cancel) {
+                pendingKmlURL = nil
+            }
+        } message: {
+            if let targetURL = pendingKmlURL {
+                Text("ファイル: \(targetURL.lastPathComponent)")
+            }
+        }
+    }
+
+    private func syncScreenOffState(isOff: Bool) {
+        let active = isOff && currentScreen == .record
+        if isOff && currentScreen != .record {
+            viewModel.setScreenOff(false)
+        } else {
+            onScreenOffStateChanged(active)
+        }
+    }
+
+    private func filteredCourses(from courses: [GolfCourse]) -> [GolfCourse] {
+        let q = courseSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return courses.filter { course in
+            let matchesTee = (selectedCourseTeeFilter == "すべて") || course.teeNames.contains(selectedCourseTeeFilter)
+            let matchesQuery = q.isEmpty
+                || course.name.lowercased().contains(q)
+                || course.subCourses.contains { $0.name.lowercased().contains(q) }
+                || course.teeNames.contains { $0.lowercased().contains(q) }
+            return matchesTee && matchesQuery
+        }
+    }
+}
+
+// MARK: - ScreenOffBlackoutOverlay
+
+private struct ScreenOffBlackoutOverlay: View {
+    let isFetchingLocation: Bool
+    let onUnlock: () -> Void
+
+    private let trackWidth: CGFloat = 248
+    private let thumbSize: CGFloat = 46
+    private let trackPadding: CGFloat = 4
+
+    @State private var dragOffset: CGFloat = 0
+    @State private var isPeekVisible: Bool = false
+    @State private var peekToken: Int = 0
+
+    private var maxDrag: CGFloat {
+        max(1, trackWidth - thumbSize - trackPadding * 2)
+    }
+
+    private var unlockThreshold: CGFloat {
+        maxDrag * 0.72
+    }
+
+    var body: some View {
+        let statusTextColor = isPeekVisible ? Color(red: 0xA8 / 255, green: 0xB5 / 255, blue: 0xAE / 255) : Color(red: 0x2B / 255, green: 0x2B / 255, blue: 0x2B / 255)
+        let trackBgColor = isPeekVisible ? Color(red: 0x16 / 255, green: 0x1B / 255, blue: 0x18 / 255) : Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255)
+        let trackBorderColor = isPeekVisible ? Color(red: 0x2F / 255, green: 0x3E / 255, blue: 0x36 / 255) : Color.clear
+        let hintTextColor = isPeekVisible ? Color(red: 0x9F / 255, green: 0xB0 / 255, blue: 0xA6 / 255) : Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3A / 255)
+        let thumbBgColor = isPeekVisible ? Color(red: 0x25 / 255, green: 0x35 / 255, blue: 0x2E / 255) : Color(red: 0x1A / 255, green: 0x1A / 255, blue: 0x1A / 255)
+        let thumbBorderColor = isPeekVisible ? Color(red: 0x68 / 255, green: 0x9F / 255, blue: 0x85 / 255) : Color(red: 0x33 / 255, green: 0x33 / 255, blue: 0x33 / 255)
+        let arrowColor = isPeekVisible ? Color(red: 0xE6 / 255, green: 0xF4 / 255, blue: 0xEC / 255) : Color(red: 0x66 / 255, green: 0x66 / 255, blue: 0x66 / 255)
+
+        ZStack {
+            Color.black
+                .ignoresSafeArea()
+                .onTapGesture {
+                    triggerPeek()
+                }
+
+            VStack(spacing: 12) {
+                if isFetchingLocation {
+                    Text("測位継続中")
+                        .font(.caption.weight(isPeekVisible ? .medium : .regular))
+                        .foregroundStyle(statusTextColor)
+                }
+
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 999)
+                        .fill(trackBgColor)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 999)
+                                .stroke(trackBorderColor, lineWidth: 1)
+                        )
+
+                    Text("スライドして復帰 →")
+                        .font(.caption.weight(isPeekVisible ? .semibold : .regular))
+                        .foregroundStyle(hintTextColor)
+                        .frame(maxWidth: .infinity, alignment: .center)
+
+                    RoundedRectangle(cornerRadius: 999)
+                        .fill(thumbBgColor)
+                        .frame(width: thumbSize, height: thumbSize)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 999)
+                                .stroke(thumbBorderColor, lineWidth: isPeekVisible ? 1.5 : 1)
+                        )
+                        .overlay {
+                            Text("→")
+                                .font(.headline.bold())
+                                .foregroundStyle(arrowColor)
+                        }
+                        .offset(x: trackPadding + dragOffset)
+                        .gesture(
+                            DragGesture(minimumDistance: 2)
+                                .onChanged { value in
+                                    triggerPeek()
+                                    dragOffset = min(max(0, value.translation.width), maxDrag)
+                                }
+                                .onEnded { _ in
+                                    if dragOffset >= unlockThreshold {
+                                        dragOffset = 0
+                                        isPeekVisible = false
+                                        onUnlock()
+                                    } else {
+                                        dragOffset = 0
+                                    }
+                                }
+                        )
+                }
+                .frame(width: trackWidth, height: thumbSize + trackPadding * 2)
+                .onTapGesture {
+                    triggerPeek()
+                }
+            }
+        }
+        .task(id: peekToken) {
+            guard isPeekVisible else { return }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled {
+                isPeekVisible = false
+            }
+        }
+    }
+
+    private func triggerPeek() {
+        isPeekVisible = true
+        peekToken += 1
+    }
+}
+
+// MARK: - TopMenuView
+
+struct TopMenuView: View {
+    let state: GolfUiState
+    let activeRound: Round?
+    var onGoogleLogin: () -> Void = {}
+    var onGoogleLogout: () -> Void = {}
+    let onNavigateStart: () -> Void
+    let onNavigateCourseManager: () -> Void
+    let onNavigateSettings: () -> Void
+    let onNavigateFileManager: () -> Void
+    let onResumeRound: () -> Void
+
+    @Environment(\.golfColors) private var golfColors
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ApexLineHeroBanner()
+
+                    GoogleAccountCard(
+                        state: state,
+                        onGoogleLogin: onGoogleLogin,
+                        onGoogleLogout: onGoogleLogout
+                    )
+
+                    if let round = activeRound {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("進行中のラウンドあり")
+                                .font(.caption.bold())
+                            Text("\(round.date) -\(round.courseName)")
+                                .font(.headline.bold())
+                            Button("ラウンド記録を再開する", action: onResumeRound)
+                                .buttonStyle(.borderedProminent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 2)
+                        }
+                        .padding(14)
+                        .background(golfColors.primary.opacity(0.2))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .onTapGesture(perform: onResumeRound)
+                    }
+
+                    Text("メインメニュー")
+                        .font(.headline.bold())
+                        .padding(.top, 4)
+
+                    MenuButtonCard(
+                        title: "⛳ ラウンド開始",
+                        description: "コースとティーを選んで新規ラウンドを開始します",
+                        action: onNavigateStart
+                    )
+                    MenuButtonCard(
+                        title: "🏌️ コース管理",
+                        description: "コース新規作成・呼び出し・検索・ティー区分・27H以上対応",
+                        action: onNavigateCourseManager
+                    )
+                    MenuButtonCard(
+                        title: "⚙️ 設定",
+                        description: "使用クラブ・飛距離・入力方式・並び替え・KMLアイコン設定",
+                        action: onNavigateSettings
+                    )
+                    MenuButtonCard(
+                        title: "📁 ファイル管理",
+                        description: "保存済みJSON・KMLファイルの確認・共有・削除・取込",
+                        action: onNavigateFileManager
+                    )
+                }
+                .padding(16)
+            }
+            .navigationTitle("APEX LINE")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct GoogleAccountCard: View {
+    let state: GolfUiState
+    let onGoogleLogin: () -> Void
+    let onGoogleLogout: () -> Void
+
+    @Environment(\.golfColors) private var golfColors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Googleアカウント")
+                    .font(.headline.bold())
+                Spacer()
+                Text(state.isSignedIn ? "ログイン中" : "未ログイン")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(state.isSignedIn ? golfColors.primary : .secondary)
+            }
+
+            if state.isSignedIn {
+                Text("表示名: \(state.authDisplayName ?? "未設定")")
+                    .font(.subheadline)
+                Text("メール: \(state.authEmail ?? "未設定")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("UID: \(state.authUid ?? "")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button(state.isAuthLoading ? "処理中..." : "ログアウト", action: onGoogleLogout)
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                    .disabled(state.isAuthLoading)
+                    .padding(.top, 4)
+            } else {
+                Text("未ログイン状態です。Googleアカウントでサインインしてください。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button(state.isAuthLoading ? "認証中..." : "Googleでログイン", action: onGoogleLogin)
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity)
+                    .disabled(state.isAuthLoading)
+                    .padding(.top, 4)
+            }
+
+            if let errorMessage = state.authErrorMessage,
+               !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+struct ApexLineHeroBanner: View {
+    private let deepGreenBg = Color(red: 0x16 / 255, green: 0x3A / 255, blue: 0x2B / 255)
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0x0E / 255, green: 0x26 / 255, blue: 0x1C / 255),
+                    deepGreenBg,
+                    Color(red: 0x1D / 255, green: 0x4D / 255, blue: 0x39 / 255)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+
+            Image("apex_line_logo")
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(14)
+        }
+        .frame(height: 168)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(radius: 3)
+    }
+}
+
+private struct MenuButtonCard: View {
+    let title: String
+    let description: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.headline.bold())
+                Text(description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+}

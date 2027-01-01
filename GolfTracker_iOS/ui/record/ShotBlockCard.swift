@@ -150,6 +150,7 @@ struct ShotBlockCard: View {
     @State private var showTroubleSheet = false
     @State private var tempTroubleTypes: Set<TroubleType> = []
     @State private var tempCustomText: String = ""
+    @FocusState private var isDistanceFocused: Bool
 
     private var isGreen: Bool { shot.surface == .GREEN }
     private var step: Int { max(1, userSettings.distanceStepYards) }
@@ -458,6 +459,7 @@ struct ShotBlockCard: View {
                 Spacer()
                 HStack(spacing: 6) {
                     Button("-\(step)y") {
+                        isDistanceFocused = false
                         var copy = shot
                         copy.remainingDistanceYards = max(0, shot.remainingDistanceYards - step)
                         onUpdate(copy)
@@ -480,8 +482,10 @@ struct ShotBlockCard: View {
                     .keyboardType(.numberPad)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 80)
+                    .focused($isDistanceFocused)
 
                     Button("+\(step)y") {
+                        isDistanceFocused = false
                         var copy = shot
                         copy.remainingDistanceYards = shot.remainingDistanceYards + step
                         onUpdate(copy)
@@ -490,6 +494,15 @@ struct ShotBlockCard: View {
                     .controlSize(.small)
                 }
             }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完了") {
+                        isDistanceFocused = false
+                    }
+                }
+            }
+
 
             HStack {
                 Text("方向")

@@ -4,5 +4,16 @@
 <dict>
 	<key></key>
 	<string></string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.988777962360-93u0mic1cmqg77svtqelo8o98nto6bf8</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

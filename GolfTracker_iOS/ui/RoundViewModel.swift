@@ -241,7 +241,9 @@ final class RoundViewModel {
     func clearStatusMessage() {
         uiState.statusMessage = nil
     }
-
+    func loadSavedRound(_ fileName: String) {
+        roundRecordHelper.loadSavedRound(fileName)
+    }
     func setStatusMessage(_ message: String) {
         uiState.statusMessage = message
     }
