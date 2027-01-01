@@ -273,7 +273,8 @@ struct RoundStartView: View {
                         savedRoundsSection
                     }
 
-                    testModeCard
+                    // テストモードの入口は表示しない（2027-01-01決定。操作ガイドで代替）。
+                    // 生成ロジック（RoundStorage.createAndSaveTestRound）と onStartTestRound 配線は将来の検証用に残す。
                 }
                 .padding(16)
             }
@@ -576,29 +577,6 @@ struct RoundStartView: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-    }
-
-    private var testModeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "testtube.2")
-                        .foregroundStyle(golfColors.primary)
-                    Text("テストモード（分析・KML検証用）")
-                        .font(.subheadline.bold())
-                }
-                Text("18H分の模擬ショット・パット・傾斜・ウェッジ(52°/58°)・GPS/標高データを含むテストJSONを生成して即座に読み込みます。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("テスト用18Hデータを生成して開く", action: onStartTestRound)
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(14)
-            .background(golfColors.tertiary.opacity(0.18))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 
