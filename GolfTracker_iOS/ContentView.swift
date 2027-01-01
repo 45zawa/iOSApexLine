@@ -49,7 +49,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            GolfTrackerTheme(darkTheme: true) {
+            GolfTrackerTheme {
                 List {
                     statusSection
                     phase5ASection
@@ -290,7 +290,7 @@ struct ContentView: View {
     // MARK: - Phase 5B Sheets
 
     private var settingsSheet: some View {
-        GolfTrackerTheme(darkTheme: true) {
+        GolfTrackerTheme {
             SettingsView(
                 userSettings: userSettings,
                 onUpdateSettings: { transform in
@@ -352,7 +352,7 @@ struct ContentView: View {
     }
 
     private var fileManagerSheet: some View {
-        GolfTrackerTheme(darkTheme: true) {
+        GolfTrackerTheme {
             FileManagerView(
                 savedFiles: savedFileNames,
                 savedKmlFiles: savedKmlFileNames,
@@ -399,7 +399,7 @@ struct ContentView: View {
     // MARK: - Phase 5A Sheets
 
     private var courseManagerSheet: some View {
-        GolfTrackerTheme(darkTheme: true) {
+        GolfTrackerTheme {
             CourseManagerView(
                 courses: filteredCoursesForManager(),
                 searchQuery: courseSearchQuery,
@@ -472,7 +472,7 @@ struct ContentView: View {
     }
 
     private var roundStartSheet: some View {
-        GolfTrackerTheme(darkTheme: true) {
+        GolfTrackerTheme {
             RoundStartView(
                 savedFiles: savedFileNames,
                 savedCourses: savedCourses,
