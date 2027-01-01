@@ -354,11 +354,14 @@ struct RoundStartView: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                 if !courseSearchQuery.isEmpty {
-                    Button("✕") {
+                    Button {
                         courseSearchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityLabel("検索をクリア")
                 }
             }
         }
@@ -370,8 +373,8 @@ struct RoundStartView: View {
                 VStack(spacing: 10) {
                     if selectedTab == .favorites {
                         let emptyMessage = courseSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? "お気に入り（★）に登録されたコースがありません。"
-                            : "検索条件に一致するお気に入り（★）コースがありません。"
+                            ? "お気に入りに登録されたコースがありません。"
+                            : "検索条件に一致するお気に入りコースがありません。"
                         Text(emptyMessage)
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
@@ -416,11 +419,12 @@ struct RoundStartView: View {
                             Button {
                                 onToggleFavorite(course.id)
                             } label: {
-                                Text(course.isFavorite ? "★" : "☆")
+                                Image(systemName: course.isFavorite ? "star.fill" : "star")
                                     .font(.title3)
                                     .foregroundStyle(course.isFavorite ? golfColors.primary : .secondary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(course.isFavorite ? "お気に入りを解除" : "お気に入りに登録")
                         }
                         .padding(10)
                         .background(
@@ -540,8 +544,12 @@ struct RoundStartView: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text("🧪 テストモード（分析・KML検証用）")
-                    .font(.subheadline.bold())
+                HStack(spacing: 8) {
+                    Image(systemName: "testtube.2")
+                        .foregroundStyle(golfColors.primary)
+                    Text("テストモード（分析・KML検証用）")
+                        .font(.subheadline.bold())
+                }
                 Text("18H分の模擬ショット・パット・傾斜・ウェッジ(52°/58°)・GPS/標高データを含むテストJSONを生成して即座に読み込みます。")
                     .font(.caption)
                     .foregroundStyle(.secondary)

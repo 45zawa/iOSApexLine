@@ -525,22 +525,26 @@ struct TopMenuView: View {
                         .padding(.top, 4)
 
                     MenuButtonCard(
-                        title: "⛳ ラウンド開始",
+                        systemImage: "flag",
+                        title: "ラウンド開始",
                         description: "コースとティーを選んで新規ラウンドを開始します",
                         action: onNavigateStart
                     )
                     MenuButtonCard(
-                        title: "🏌️ コース管理",
+                        systemImage: "map",
+                        title: "コース管理",
                         description: "コース新規作成・呼び出し・検索・ティー区分・27H以上対応",
                         action: onNavigateCourseManager
                     )
                     MenuButtonCard(
-                        title: "⚙️ 設定",
+                        systemImage: "gearshape",
+                        title: "設定",
                         description: "使用クラブ・飛距離・入力方式・並び替え・KMLアイコン設定",
                         action: onNavigateSettings
                     )
                     MenuButtonCard(
-                        title: "📁 ファイル管理",
+                        systemImage: "folder",
+                        title: "ファイル管理",
                         description: "保存済みJSON・KMLファイルの確認・共有・削除・取込",
                         action: onNavigateFileManager
                     )
@@ -760,18 +764,27 @@ struct ApexLineHeroBanner: View {
 }
 
 private struct MenuButtonCard: View {
+    let systemImage: String
     let title: String
     let description: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline.bold())
-                Text(description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.apexPrimary)
+                    .frame(width: 40, height: 40)
+                    .background(Color.apexPrimaryContainer)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.headline.bold())
+                    Text(description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
