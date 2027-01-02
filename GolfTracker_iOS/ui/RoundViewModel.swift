@@ -62,6 +62,7 @@ struct GolfUiState: Equatable {
     var authUid: String? = nil
     var isAuthLoading: Bool = false
     var authErrorMessage: String? = nil
+    var tutorialKind: TutorialKind? = nil
     var tutorialStep: TutorialStep? = nil
     var tutorialGuideClubId: String? = nil
     var showTutorialWelcome: Bool = false
@@ -244,9 +245,9 @@ final class RoundViewModel {
         authRefForCleanup = nil
     }
 
-    func startTutorial(returnScreen: Screen) {
+    func startTutorial(kind: TutorialKind, returnScreen: Screen) {
         Task { @MainActor [weak self] in
-            await self?.tutorialHelper.start(returnScreen: returnScreen)
+            await self?.tutorialHelper.start(kind: kind, returnScreen: returnScreen)
         }
     }
     func endTutorial(completed: Bool = false) { tutorialHelper.end(completed: completed) }
@@ -286,6 +287,12 @@ final class RoundViewModel {
         if uiState.tutorialStep == .courseSave { return }
         courseManagementHelper.clearPendingScorecardReview()
     }
+    /// ガイド中だけ出る「ガイド用画像を使用」ボタン用。アルバム選択を経由しない。
+    func useTutorialScorecardImage() {
+        courseManagementHelper.useTutorialScorecardImage()
+        tutorialHelper.afterPhotoExtracted()
+    }
+
     func extractCourseFromScorecardUris(_ imageUris: [String]) {
         if tutorialHelper.isActive {
             let step = uiState.tutorialStep
@@ -345,8 +352,8 @@ final class RoundViewModel {
         weather: WeatherCondition = .SUNNY,
         wind: WindStrength = .LIGHT
     ) {
-        if tutorialHelper.isActive && course.id != TutorialData.courseId {
-            setStatusMessage("ガイド中はガイド用コースだけ開始できます。")
+        if tutorialHelper.isActive {
+            setStatusMessage("ガイド中はラウンドを開始できません。")
             return
         }
         roundRecordHelper.startRoundFromSavedCourse(
@@ -358,7 +365,6 @@ final class RoundViewModel {
             weather: weather,
             wind: wind
         )
-        tutorialHelper.afterRoundStarted()
     }
 
     func startTestRound() {

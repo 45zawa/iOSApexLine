@@ -96,6 +96,27 @@ final class CourseManagementHelper {
         }
     }
 
+    /// ガイド中の「ガイド用画像を使用」ボタン用。
+    /// アルバム選択を経由せず、固定の練習用コースを読み取り結果として表示する。
+    /// ガイドの写真取り込み手順以外では何もしない。
+    func useTutorialScorecardImage() {
+        let step = stateBridge.getState().tutorialStep
+        if step != .coursePhotoAlbum && step != .coursePhotoPick {
+            return
+        }
+        applyTutorialScorecardResult()
+    }
+
+    private func applyTutorialScorecardResult() {
+        // ガイド中はGeminiを呼ばず、固定の練習用コースを読み取り結果として表示する。
+        stateBridge.updateState { state in
+            state.isExtractingScorecard = false
+            state.pendingScorecardCourse = TutorialData.course
+            state.pendingScorecardReviewMeta = ScorecardReviewMetadata()
+            state.statusMessage = "ガイド用スコアカードを読み取りました。内容を確認して保存してください。"
+        }
+    }
+
     func extractCourseFromScorecardUris(_ imageUris: [String]) {
         if stateBridge.getState().isExtractingScorecard { return }
 
@@ -109,13 +130,7 @@ final class CourseManagementHelper {
         }
 
         if stateBridge.getState().tutorialStep != nil {
-            // ガイド中はGeminiを呼ばず、固定の練習用コースを読み取り結果として表示する。
-            stateBridge.updateState { state in
-                state.isExtractingScorecard = false
-                state.pendingScorecardCourse = TutorialData.course
-                state.pendingScorecardReviewMeta = ScorecardReviewMetadata()
-                state.statusMessage = "ガイド用スコアカードを読み取りました。内容を確認して保存してください。"
-            }
+            applyTutorialScorecardResult()
             return
         }
 

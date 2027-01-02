@@ -71,21 +71,23 @@ final class TutorialHelper {
         }
     }
 
-    /// ガイド用画像をアルバムへ保存してからサンドボックスへ入る。
-    /// 保存できなければ開始せず、理由をステータスに出す。
-    func start(returnScreen: Screen) async {
+    /// サンドボックスへ入ってガイドを始める。コース追加ガイドだけ、先に
+    /// ガイド用画像をアルバムへ保存し、保存できなければ開始せず理由を出す。
+    func start(kind: TutorialKind, returnScreen: Screen) async {
         if isActive || isStarting { return }
         isStarting = true
         defer { isStarting = false }
 
-        let photoResult = await Self.saveGuideScorecardPhoto()
-        guard photoResult.saved else {
-            setStatusMessage(
-                "ガイド用スコアカードをアルバムに保存できませんでした。写真への追加が許可されているか確認して、もう一度お試しください。"
-            )
-            return
+        if kind == .course {
+            let photoResult = await Self.saveGuideScorecardPhoto()
+            guard photoResult.saved else {
+                setStatusMessage(
+                    "ガイド用スコアカードをアルバムに保存できませんでした。写真への追加が許可されているか確認して、もう一度お試しください。"
+                )
+                return
+            }
+            guidePhotoAssetId = photoResult.assetId
         }
-        guidePhotoAssetId = photoResult.assetId
 
         let current = state
         snapshot = Snapshot(
@@ -109,9 +111,18 @@ final class TutorialHelper {
             pastRounds: current.pastRounds
         )
         secondShotInitialClub = nil
+        let guideRound = kind == .round
+            ? TutorialData.round(date: Self.todayIsoString())
+            : nil
         stateBridge.updateState { state in
-            state.currentScreen = .courseManager
-            state.round = nil
+            // ラウンド記録はガイド用ラウンドを内部で用意して記録画面から、
+            // クラブ設定は設定画面から、それぞれ単独で始める。
+            switch kind {
+            case .course: state.currentScreen = .courseManager
+            case .round: state.currentScreen = .record
+            case .club: state.currentScreen = .settings
+            }
+            state.round = guideRound
             state.currentHoleIndex = 0
             state.savedCourses = []
             state.courseSearchQuery = ""
@@ -126,7 +137,8 @@ final class TutorialHelper {
             state.statusMessage = nil
             // 自動選択の説明ができるよう、ガイド中だけONにしたコピーを使う。
             state.userSettings.autoSelectNextClub = true
-            state.tutorialStep = .courseNew
+            state.tutorialKind = kind
+            state.tutorialStep = kind.firstStep
             state.tutorialGuideClubId = nil
             state.showTutorialWelcome = false
         }
@@ -134,6 +146,7 @@ final class TutorialHelper {
 
     func end(completed: Bool) {
         if !isActive { return }
+        let kindTitle = state.tutorialKind?.title ?? "操作ガイド"
         storage.setTutorialSeen(completed: completed)
         let saved = snapshot
         snapshot = nil
@@ -142,13 +155,14 @@ final class TutorialHelper {
         stateBridge.updateState { state in
             guard let saved else {
                 state.currentScreen = .topMenu
+                state.tutorialKind = nil
                 state.tutorialStep = nil
                 state.tutorialGuideClubId = nil
                 state.showTutorialWelcome = false
                 state.isScreenOff = false
                 state.statusMessage = completed
-                    ? "操作ガイドが完了しました。"
-                    : "操作ガイドを終了しました。"
+                    ? "「\(kindTitle)」ガイドが完了しました。"
+                    : "「\(kindTitle)」ガイドを終了しました。"
                 return
             }
             state.currentScreen = saved.screen
@@ -169,10 +183,11 @@ final class TutorialHelper {
             state.shotGpsCandidates = saved.shotGpsCandidates
             state.selectedGpsCandidateIndex = saved.selectedGpsCandidateIndex
             state.statusMessage = completed
-                ? "操作ガイドが完了しました。ガイド中のデータは保存されていません。"
-                : "操作ガイドを終了しました。ガイド中のデータは保存されていません。"
+                ? "「\(kindTitle)」ガイドが完了しました。ガイド中のデータは保存されていません。"
+                : "「\(kindTitle)」ガイドを終了しました。ガイド中のデータは保存されていません。"
             state.userSettings = saved.userSettings
             state.pastRounds = saved.pastRounds
+            state.tutorialKind = nil
             state.tutorialStep = nil
             state.tutorialGuideClubId = nil
             state.showTutorialWelcome = false
@@ -191,8 +206,6 @@ final class TutorialHelper {
             nextStep = (step == .coursePhotoAlbum || step == .coursePhotoPick)
                 ? .coursePhotoPick
                 : step
-        case .startOpenTapped:
-            nextStep = step == .courseStartOpen ? .courseStartConfirm : step
         case .clubEditModeTapped:
             nextStep = step == .clubDeleteEdit ? .clubDelete : step
         }
@@ -238,18 +251,7 @@ final class TutorialHelper {
     func afterCourseSaved() {
         if state.tutorialStep == .courseSave {
             stateBridge.updateState { state in
-                state.tutorialStep = .courseStartOpen
-                state.statusMessage = nil
-            }
-        }
-    }
-
-    func afterRoundStarted() {
-        if state.tutorialStep == .courseStartConfirm
-            || state.tutorialStep == .courseStartOpen {
-            secondShotInitialClub = nil
-            stateBridge.updateState { state in
-                state.tutorialStep = .h1AddTee
+                state.tutorialStep = .complete
                 state.statusMessage = nil
             }
         }
@@ -317,8 +319,7 @@ final class TutorialHelper {
     func afterConcedePutt() {
         if !isActive { return }
         stateBridge.updateState { state in
-            state.currentScreen = .settings
-            state.tutorialStep = .clubAdd
+            state.tutorialStep = .complete
             state.statusMessage = nil
         }
     }
@@ -460,6 +461,14 @@ final class TutorialHelper {
         stateBridge.updateState { state in
             state.statusMessage = message
         }
+    }
+
+    private static func todayIsoString() -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
     }
 
     // MARK: - ガイド用画像のアルバム保存

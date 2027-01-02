@@ -14,7 +14,7 @@ struct SettingsView: View {
     var tutorialGuideClubId: String? = nil
     var statusMessage: String? = nil
     var onClearStatusMessage: () -> Void = {}
-    var onStartTutorial: () -> Void = {}
+    var onStartTutorial: (TutorialKind) -> Void = { _ in }
     var onTutorialEvent: (TutorialEvent) -> Void = { _ in }
     let onBack: () -> Void
     var onMoveClubUpInGroup: ((String) -> Void)? = nil
@@ -30,6 +30,7 @@ struct SettingsView: View {
     @State private var newWedgeDist: String = "95"
     @State private var showRestoreConfirmAlert: Bool = false
     @State private var isEditMode: Bool = false
+    @State private var showTutorialKindOptions: Bool = false
 
     private let stepOptions = [1, 5, 10, 20]
 
@@ -163,6 +164,12 @@ struct SettingsView: View {
                 if newStep == .clubAdd {
                     newClubLabel = TutorialData.guideClubLabel
                     newClubDist = String(TutorialData.guideClubInitialDistanceYards)
+                    isEditMode = false
+                    showTutorialKindOptions = false
+                } else if newStep == nil && newClubLabel == TutorialData.guideClubLabel {
+                    // ガイド終了後にガイド用クラブ名が入力欄へ残らないようにする。
+                    newClubLabel = "7W"
+                    newClubDist = "180"
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -191,12 +198,17 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("操作ガイド")
                     .font(.headline.bold())
-                Text("練習用コースで、コース追加・記録・クラブ設定を実際に操作して覚えます。ガイド中のデータは保存されません。")
+                Text("見たいガイドを選んで、実際に操作しながら覚えます。ガイド中のデータは保存されません。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("ガイドを始める", action: onStartTutorial)
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
+                Button("ガイドを始める") {
+                    showTutorialKindOptions.toggle()
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+                if showTutorialKindOptions {
+                    TutorialKindOptionsView(onSelect: onStartTutorial)
+                }
             }
             .padding(.vertical, 4)
         }

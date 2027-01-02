@@ -60,7 +60,7 @@ struct AppScreenView: View {
                     onNavigateCourseManager: { currentScreen = .courseManager },
                     onNavigateSettings: { currentScreen = .settings },
                     onNavigateFileManager: { currentScreen = .fileManager },
-                    onStartTutorial: { viewModel.startTutorial(returnScreen: .topMenu) },
+                    onStartTutorial: { kind in viewModel.startTutorial(kind: kind, returnScreen: .topMenu) },
                     onResumeRound: { currentScreen = .record }
                 )
 
@@ -119,6 +119,7 @@ struct AppScreenView: View {
                     onClearScorecardCaptureUris: onClearScorecardCaptureUris,
                     onExtractCapturedScorecardPhotos: onExtractCapturedScorecardPhotos,
                     onPickScorecardImagesFromGallery: onPickScorecardImagesFromGallery,
+                    onUseTutorialScorecardImage: { viewModel.useTutorialScorecardImage() },
                     onDismissPendingScorecardReview: { viewModel.clearPendingScorecardReview() },
                     onSearchQueryChange: { courseSearchQuery = $0 },
                     onSelectTeeFilter: { selectedCourseTeeFilter = $0 },
@@ -177,7 +178,7 @@ struct AppScreenView: View {
                     tutorialGuideClubId: state.tutorialGuideClubId,
                     statusMessage: state.statusMessage,
                     onClearStatusMessage: { viewModel.clearStatusMessage() },
-                    onStartTutorial: { viewModel.startTutorial(returnScreen: .settings) },
+                    onStartTutorial: { kind in viewModel.startTutorial(kind: kind, returnScreen: .settings) },
                     onTutorialEvent: { viewModel.onTutorialEvent($0) },
                     onBack: {
                         if state.tutorialStep != nil {
@@ -294,6 +295,7 @@ struct AppScreenView: View {
                     Spacer()
                     TutorialCoachCard(
                         state: state,
+                        kind: state.tutorialKind ?? .course,
                         step: tutorialStep,
                         canResetHole: currentScreen == .record
                             && tutorialStep.isHoleStep
@@ -327,8 +329,10 @@ struct AppScreenView: View {
                 set: { _ in }
             )
         ) {
-            Button("ガイドを始める") {
-                viewModel.startTutorial(returnScreen: .topMenu)
+            ForEach(TutorialKind.allCases) { kind in
+                Button("\(kind.title)（全\(kind.steps.count)ステップ）") {
+                    viewModel.startTutorial(kind: kind, returnScreen: .topMenu)
+                }
             }
             Button("スキップ", role: .cancel) {
                 viewModel.dismissTutorialWelcome()
@@ -336,9 +340,9 @@ struct AppScreenView: View {
         } message: {
             if let statusMessage = state.statusMessage,
                !statusMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("練習用コースを使って、コース追加から3ホールの記録、クラブ設定まで実際に操作しながら覚えられます。ガイド中のデータは保存されません。\n\n\(statusMessage)")
+                Text("見たいガイドを選んでください。実際に操作しながら覚えられます。ガイド中のデータは保存されません。\n\n\(statusMessage)")
             } else {
-                Text("練習用コースを使って、コース追加から3ホールの記録、クラブ設定まで実際に操作しながら覚えられます。ガイド中のデータは保存されません。")
+                Text("見たいガイドを選んでください。実際に操作しながら覚えられます。ガイド中のデータは保存されません。")
             }
         }
         .simultaneousGesture(
@@ -566,11 +570,12 @@ struct TopMenuView: View {
     let onNavigateCourseManager: () -> Void
     let onNavigateSettings: () -> Void
     let onNavigateFileManager: () -> Void
-    var onStartTutorial: () -> Void = {}
+    var onStartTutorial: (TutorialKind) -> Void = { _ in }
     let onResumeRound: () -> Void
 
     @Environment(\.golfColors) private var golfColors
     @State private var showAccountSheet: Bool = false
+    @State private var showTutorialKindOptions: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -651,9 +656,13 @@ struct TopMenuView: View {
                     MenuButtonCard(
                         systemImage: "book",
                         title: "操作ガイド",
-                        description: "練習用コースで、コース追加・記録・クラブ設定を実際に操作して覚えます",
-                        action: onStartTutorial
+                        description: "コース追加・ラウンド記録・クラブ設定から選んで、実際に操作して覚えます",
+                        action: { showTutorialKindOptions.toggle() }
                     )
+                    if showTutorialKindOptions {
+                        TutorialKindOptionsView(onSelect: onStartTutorial)
+                            .padding(.leading, 16)
+                    }
                 }
                 .padding(16)
             }

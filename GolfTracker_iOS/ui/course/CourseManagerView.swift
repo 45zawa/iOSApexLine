@@ -15,6 +15,7 @@ struct CourseManagerView: View {
     var onClearScorecardCaptureUris: () -> Void = {}
     var onExtractCapturedScorecardPhotos: () -> Void = {}
     var onPickScorecardImagesFromGallery: () -> Void = {}
+    var onUseTutorialScorecardImage: () -> Void = {}
     var onDismissPendingScorecardReview: () -> Void = {}
     let onSearchQueryChange: (String) -> Void
     let onSelectTeeFilter: (String) -> Void
@@ -183,9 +184,7 @@ struct CourseManagerView: View {
             .sheet(item: $startingCourse) { targetCourse in
                 StartFromCourseSheet(
                     course: targetCourse,
-                    tutorialMessage: tutorialStep == .courseStartConfirm
-                        ? "日付やティーはそのままで大丈夫です。「3Hで開始」を押してください。"
-                        : nil,
+                    tutorialMessage: nil,
                     onDismiss: { startingCourse = nil },
                     onConfirmStart: { date, frontId, backId, tee in
                         onStartRoundWithCourse(date, targetCourse, frontId, backId, tee)
@@ -290,14 +289,9 @@ struct CourseManagerView: View {
                 Spacer()
                 Button("呼び出し開始") {
                     startingCourse = course
-                    onTutorialEvent(.startOpenTapped)
                 }
                 .font(.caption.bold())
-                .disabled(
-                    !(tutorialStep == nil
-                        || tutorialStep == .courseStartOpen
-                        || tutorialStep == .courseStartConfirm)
-                )
+                .disabled(tutorialStep != nil)
 
                 Button("編集") {
                     editingReviewMeta = nil
@@ -325,7 +319,7 @@ struct CourseManagerView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if tutorialStep == .coursePhotoAlbum
                         || tutorialStep == .coursePhotoPick {
-                        Text("「アルバムから画像を選択（複数枚可）」を押して、アルバムに保存した「APEX LINE ガイド用スコアカード」の画像を選んでください。")
+                        Text("「アルバムから画像を選択（複数枚可）」で「APEX LINE ガイド用スコアカード」の画像を選ぶか、その下の「ガイド用画像を使用」を押してください。")
                             .font(.subheadline.bold())
                             .foregroundStyle(golfColors.primary)
                             .padding(10)
@@ -398,6 +392,16 @@ struct CourseManagerView: View {
                         }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
+
+                        if tutorialStep == .coursePhotoAlbum
+                            || tutorialStep == .coursePhotoPick {
+                            Button("ガイド用画像を使用") {
+                                showPhotoCaptureSheet = false
+                                onUseTutorialScorecardImage()
+                            }
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                        }
                     }
                 }
                 .padding(16)
