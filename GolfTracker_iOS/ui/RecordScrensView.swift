@@ -8,7 +8,7 @@ struct RecordHoleScreen: View {
     let onUpdateHoleInfo: (Int, Int) -> Void
     let onAddShot: () -> Void
     var onConcedePuttAndNextHole: () -> Void = {}
-    var tutorialActive: Bool = false
+    var tutorialStep: TutorialStep? = nil
     var onCupIn: () -> Void = {}
     var onTutorialBlocked: (String) -> Void = {}
     let onUpdateShot: (Shot) -> Void
@@ -25,6 +25,8 @@ struct RecordHoleScreen: View {
     var onEnterScreenOff: () -> Void = {}
 
     @State private var showFinishScorecard = false
+
+    private var tutorialActive: Bool { tutorialStep != nil }
 
     private var evaluatedShots: [EvaluatedShot] { hole.getEvaluatedShots() }
 
@@ -55,6 +57,7 @@ struct RecordHoleScreen: View {
                     hole: hole,
                     hasPrev: state.hasPrevHole,
                     hasNext: state.hasNextHole,
+                    highlightNextHole: tutorialStep == .h2NextHole,
                     onPrev: onPrevHole,
                     onNext: onNextHole,
                     onBackToTop: onBackToTop,
@@ -123,6 +126,8 @@ struct RecordHoleScreen: View {
                                     if case .CupIn = evaluated.outcome { return true }
                                     return false
                                 }(),
+                                highlightCupIn: tutorialStep == .h1CupIn,
+                                highlightConcedePutt: tutorialStep == .h3Ok,
                                 onCupIn: {
                                     if tutorialActive {
                                         onCupIn()
@@ -139,7 +144,7 @@ struct RecordHoleScreen: View {
                                     }
                                 },
                                 onUpdate: onUpdateShot,
-                                onDelete: { onRemoveShot(shotId) }
+                                onDelete: { onRemoveShot(evaluated.shot.id) }
                             )
                         }
 
@@ -150,6 +155,11 @@ struct RecordHoleScreen: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
+                            .tutorialHighlight(
+                                tutorialStep == .h1AddTee
+                                    || tutorialStep == .h2AddTee
+                                    || tutorialStep == .h3AddTee
+                            )
                             .padding(.top, 120)
                         } else {
                             Button(action: onAddShot) {
@@ -158,6 +168,12 @@ struct RecordHoleScreen: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
+                            .tutorialHighlight(
+                                tutorialStep == .h1AddNext
+                                    || tutorialStep == .h2AddNextAuto
+                                    || tutorialStep == .h2AddApproachShots
+                                    || tutorialStep == .h3AddApproach
+                            )
                         }
                     }
                     .padding(12)

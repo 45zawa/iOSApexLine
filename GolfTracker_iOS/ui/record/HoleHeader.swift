@@ -11,6 +11,7 @@ struct HoleHeader: View {
     let onUpdateHoleInfo: (Int, Int) -> Void
     let onOpenScorecard: () -> Void
     var onEnterScreenOff: () -> Void = {}
+    var highlightNextHole: Bool = false
 
     @Environment(\.golfColors) private var golfColors
 
@@ -82,8 +83,10 @@ struct HoleHeader: View {
                         .font(.subheadline.weight(.bold))
                         .lineLimit(1)
                         .foregroundStyle(golfColors.primary)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                 }
+                .tutorialHighlight(highlightNextHole, cornerRadius: 8)
             }
         }
         .padding(.horizontal, 12)

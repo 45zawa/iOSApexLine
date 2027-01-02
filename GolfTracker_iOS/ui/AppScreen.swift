@@ -230,7 +230,7 @@ struct AppScreenView: View {
                         },
                         onAddShot: { viewModel.addShot() },
                         onConcedePuttAndNextHole: { viewModel.recordConcededPuttAndNextHole() },
-                        tutorialActive: state.tutorialStep != nil,
+                        tutorialStep: state.tutorialStep,
                         onCupIn: { viewModel.recordCupIn() },
                         onTutorialBlocked: { viewModel.setStatusMessage($0) },
                         onUpdateShot: { viewModel.updateShot($0) },

@@ -134,6 +134,8 @@ struct ShotBlockCard: View {
     let userSettings: UserSettings
     var hole: Hole? = nil
     var isLastShot: Bool = false
+    var highlightCupIn: Bool = false
+    var highlightConcedePutt: Bool = false
     var onCupIn: () -> Void = {}
     var onConcedePutt: () -> Void = {}
     let onUpdate: (Shot) -> Void
@@ -271,9 +273,11 @@ struct ShotBlockCard: View {
                     Button("カップイン", action: onCupIn)
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
+                        .tutorialHighlight(highlightCupIn)
                     Button("OK（＋1・次H）", action: onConcedePutt)
                         .buttonStyle(.borderedProminent)
                         .frame(maxWidth: .infinity)
+                        .tutorialHighlight(highlightConcedePutt)
                 }
             }
         }

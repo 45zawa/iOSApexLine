@@ -59,6 +59,7 @@ struct CourseManagerView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .frame(maxWidth: .infinity)
+                        .tutorialHighlight(tutorialStep == .courseSave)
                     }
 
                     searchFieldSection
@@ -92,6 +93,7 @@ struct CourseManagerView: View {
                         showNewCourseChoiceDialog = true
                         onTutorialEvent(.newCourseTapped)
                     }
+                    .tutorialHighlight(tutorialStep == .courseNew, cornerRadius: 8)
                     .disabled(
                         isExtractingScorecard
                             || !(tutorialStep == nil
@@ -392,6 +394,10 @@ struct CourseManagerView: View {
                         }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
+                        .tutorialHighlight(
+                            tutorialStep == .coursePhotoAlbum
+                                || tutorialStep == .coursePhotoPick
+                        )
 
                         if tutorialStep == .coursePhotoAlbum
                             || tutorialStep == .coursePhotoPick {
@@ -401,6 +407,7 @@ struct CourseManagerView: View {
                             }
                             .buttonStyle(.bordered)
                             .frame(maxWidth: .infinity)
+                            .tutorialHighlight(true)
                         }
                     }
                 }

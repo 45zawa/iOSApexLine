@@ -326,6 +326,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(!(tutorialStep == nil || tutorialStep == .clubAdd))
+                    .tutorialHighlight(tutorialStep == .clubAdd, cornerRadius: 8)
                 }
             }
         }
@@ -410,6 +411,7 @@ struct SettingsView: View {
                             || tutorialStep == .clubDeleteEdit
                             || tutorialStep == .clubDelete)
                     )
+                    .tutorialHighlight(tutorialStep == .clubDeleteEdit, cornerRadius: 8)
                 }
             }
 
@@ -487,6 +489,12 @@ private struct ClubSettingRowCard: View {
                                 && (tutorialStep == .clubToOutBag
                                     || tutorialStep == .clubBackToBag)))
                 )
+                .tutorialHighlight(
+                    isGuideClub
+                        && (tutorialStep == .clubToOutBag
+                            || tutorialStep == .clubBackToBag),
+                    cornerRadius: 6
+                )
 
                 Text(clubSetting.label)
                     .font(.headline.weight(isInBag ? .bold : .medium))
@@ -541,6 +549,10 @@ private struct ClubSettingRowCard: View {
                     .padding(.vertical, 6)
                     .background(Color(.tertiarySystemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .tutorialHighlight(
+                        isGuideClub && tutorialStep == .clubDistance,
+                        cornerRadius: 8
+                    )
                 }
 
                 if isEditMode && !isPutter {
@@ -554,6 +566,10 @@ private struct ClubSettingRowCard: View {
                     .disabled(
                         !(tutorialStep == nil
                             || (isGuideClub && tutorialStep == .clubDelete))
+                    )
+                    .tutorialHighlight(
+                        isGuideClub && tutorialStep == .clubDelete,
+                        cornerRadius: 8
                     )
                     .accessibilityLabel("\(clubSetting.label)を削除")
                 }

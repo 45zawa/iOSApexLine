@@ -425,6 +425,59 @@ struct TutorialCoachCard: View {
     }
 }
 
+/// ガイドで今操作してほしい対象に付けるハイライト（脈動する枠線）。
+///
+/// 座標オーバーレイではなく対象自体に枠を付ける方式なので、シート内でも
+/// 効き、スクロール位置やキーボード表示で対象が隠れてもガイドは壊れない
+/// （対象が見えているときだけ枠が見える）。
+/// Android版（Modifier.tutorialHighlight）と見た目をそろえる。
+struct TutorialHighlightModifier: ViewModifier {
+    let active: Bool
+    var cornerRadius: CGFloat = 12
+
+    @Environment(\.golfColors) private var golfColors
+    @State private var pulsing: Bool = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if active {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .stroke(
+                            golfColors.primary.opacity(pulsing ? 1 : 0.35),
+                            lineWidth: 3
+                        )
+                }
+            }
+            .onAppear {
+                if active { startPulsing() }
+            }
+            .onChange(of: active) { _, newValue in
+                if newValue {
+                    startPulsing()
+                } else {
+                    pulsing = false
+                }
+            }
+    }
+
+    private func startPulsing() {
+        pulsing = false
+        withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
+            pulsing = true
+        }
+    }
+}
+
+extension View {
+    func tutorialHighlight(
+        _ active: Bool,
+        cornerRadius: CGFloat = 12
+    ) -> some View {
+        modifier(TutorialHighlightModifier(active: active, cornerRadius: cornerRadius))
+    }
+}
+
 /// 「操作ガイド」を押したとき下に展開する3つの選択肢。
 /// ホーム・設定で共通に使う（初回ダイアログはボタン形式のため別）。
 struct TutorialKindOptionsView: View {

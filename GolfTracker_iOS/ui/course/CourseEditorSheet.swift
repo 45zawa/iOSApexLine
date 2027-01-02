@@ -149,6 +149,10 @@ struct CourseEditorSheet: View {
                     }
                     .disabled(currentRedErrorCount > 0)
                     .fontWeight(.bold)
+                    .tutorialHighlight(
+                        !(tutorialMessage ?? "").isEmpty,
+                        cornerRadius: 8
+                    )
                 }
             }
             .alert("低信頼度項目の確認", isPresented: $showLowConfidenceConfirmAlert) {
