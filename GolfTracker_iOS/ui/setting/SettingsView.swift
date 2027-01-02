@@ -201,13 +201,16 @@ struct SettingsView: View {
                 Text("見たいガイドを選んで、実際に操作しながら覚えます。ガイド中のデータは保存されません。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("ガイドを始める") {
+                Button(showTutorialKindOptions ? "閉じる" : "ガイドを始める") {
                     showTutorialKindOptions.toggle()
                 }
                 .buttonStyle(.borderedProminent)
                 .frame(maxWidth: .infinity)
                 if showTutorialKindOptions {
-                    TutorialKindOptionsView(onSelect: onStartTutorial)
+                    TutorialKindOptionsView(onSelect: { kind in
+                        showTutorialKindOptions = false
+                        onStartTutorial(kind)
+                    })
                 }
             }
             .padding(.vertical, 4)

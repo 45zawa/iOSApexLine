@@ -579,6 +579,7 @@ struct TopMenuView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { scrollProxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ApexLineHeroBanner()
@@ -656,15 +657,31 @@ struct TopMenuView: View {
                     MenuButtonCard(
                         systemImage: "book",
                         title: "操作ガイド",
-                        description: "コース追加・ラウンド記録・クラブ設定から選んで、実際に操作して覚えます",
+                        description: showTutorialKindOptions
+                            ? "下の3つから選んでください（もう一度押すと閉じます）"
+                            : "コース追加・ラウンド記録・クラブ設定から選んで、実際に操作して覚えます",
                         action: { showTutorialKindOptions.toggle() }
                     )
                     if showTutorialKindOptions {
-                        TutorialKindOptionsView(onSelect: onStartTutorial)
+                        TutorialKindOptionsView(onSelect: { kind in
+                            showTutorialKindOptions = false
+                            onStartTutorial(kind)
+                        })
                             .padding(.leading, 16)
+                            .id("tutorialKindOptions")
                     }
                 }
                 .padding(16)
+            }
+            // 「操作ガイド」はホーム最下段のため、展開した3択が画面外に出て
+            // 「押しても反応しない」ように見える。展開したらそこまでスクロールする。
+            .onChange(of: showTutorialKindOptions) { _, isShown in
+                if isShown {
+                    withAnimation {
+                        scrollProxy.scrollTo("tutorialKindOptions", anchor: .bottom)
+                    }
+                }
+            }
             }
             .navigationTitle("APEX LINE")
             .navigationBarTitleDisplayMode(.inline)
